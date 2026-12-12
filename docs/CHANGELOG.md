@@ -1,5 +1,16 @@
 # What's new
 
+## 1.8.0
+- Updating and downgrading are now in one window, "Update or downgrade". The separate Update and Downgrade windows are gone.
+- The current version is on top with a "Current version" badge. Newer versions come first, older versions below.
+- Three filters for both parts: All, Release and Beta. They replace the six filters of the two windows.
+- Every version has a "What's changed" link that opens its release notes on GitHub.
+- The lines of the list are smaller (36 high, they were 48), so more versions fit. The text keeps its size.
+- One button follows the selected version: "Update to vx.y.z" or "Downgrade to vx.y.z".
+- Settings has one button, Update or downgrade…, in place of Update… and Downgrade….
+- "What's new in this version" at the bottom of the window is replaced by the link on each version.
+- A release still installs straight away, a beta still asks once, and a downgrade still asks, backs up the settings and pauses updates.
+
 ## 1.7.0
 - Main window, Two-pane Light and Two-pane Dark: the divider between the choices and the password can now be dragged. It shows a grip and lights up when you point at it.
 - Both sides of the main window now grow when you make it wider or maximize it. The password's text grows with its own side.
