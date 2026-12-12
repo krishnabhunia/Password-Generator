@@ -40,9 +40,11 @@ The window uses the colours of the design chosen in Settings. It grows taller wh
 
 Krishna changed two things after trying 1.1.0: the current password must stay until he changes it himself, so the "Did the change work?" step with Yes and No was removed; and the window gained two typing delays (between characters, between tabs). After typing, the window is ready again and shows one line with what was typed.
 
-## Update or downgrade window (design UD2, revision 2, option B)
+## Update or downgrade window (design UD2, revision 4, option B)
 
-Approved by Krishna on 12 Dec 2026. It replaces the two windows of design UD1 (2 Dec 2026): one window for both, the current version pinned on top with a "Current version" badge, the newer versions first and the older versions below, three filters (All, Release, Beta), smaller lines with the same text size, and a "What's changed" link on every version.
+Chosen by Krishna on 12 Dec 2026 and built on his word on 13 Dec 2026. One window with ONE list, newest first: the new versions on top, the current version in its place, the old versions below. Nothing folds and there are no headings. Two tags on every line (New / Current / Old, then Release / Beta), the current version's line in light yellow, three filters (All, Release, Beta), lines 36 high with the same text size, and one common "What's changed" button at the bottom left for the selected line.
+
+It replaces revision 2, option B (version 1.8.0: the current version pinned on top, then two parts that folded, and a link on every line), which Krishna said was not what he wanted. Before that came the two windows of design UD1 (2 Dec 2026).
 
 | Part | File |
 |---|---|
