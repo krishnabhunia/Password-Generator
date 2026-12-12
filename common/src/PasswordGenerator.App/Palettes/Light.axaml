@@ -43,4 +43,9 @@
   <SolidColorBrush x:Key="Pg.DownBg" Color="#FDF0E1" />
   <SolidColorBrush x:Key="Pg.DownText" Color="#5C2D05" />
   <SolidColorBrush x:Key="Pg.DownBorder" Color="#D9A066" />
+  <!-- The current version in the Update or downgrade list: light yellow. -->
+  <SolidColorBrush x:Key="Pg.CurrentBg" Color="#FEF9C3" />
+  <SolidColorBrush x:Key="Pg.CurrentBorder" Color="#CA8A04" />
+  <SolidColorBrush x:Key="Pg.CurrentTagBg" Color="#FDE68A" />
+  <SolidColorBrush x:Key="Pg.CurrentTagText" Color="#713F12" />
 </ResourceDictionary>
