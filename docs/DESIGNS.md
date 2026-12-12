@@ -39,3 +39,15 @@ The window uses the colours of the design chosen in Settings. It grows taller wh
 ### Update, 10 Nov 2026 (released in 1.2.0)
 
 Krishna changed two things after trying 1.1.0: the current password must stay until he changes it himself, so the "Did the change work?" step with Yes and No was removed; and the window gained two typing delays (between characters, between tabs). After typing, the window is ready again and shows one line with what was typed.
+
+## Update or downgrade window (design UD2, revision 2, option B)
+
+Approved by Krishna on 12 Dec 2026. It replaces the two windows of design UD1 (2 Dec 2026): one window for both, the current version pinned on top with a "Current version" badge, the newer versions first and the older versions below, three filters (All, Release, Beta), smaller lines with the same text size, and a "What's changed" link on every version.
+
+| Part | File |
+|---|---|
+| Window | `common/src/PasswordGenerator.App/Views/VersionsWindow.axaml` |
+| Behaviour | `common/src/PasswordGenerator.App/ViewModels/VersionsViewModel.cs` |
+| Lists, filters and every text | `common/src/PasswordGenerator.Core/VersionLists.cs` |
+| The two pipelines behind the button | `common/src/PasswordGenerator.App/Services/VersionPipelines.cs` |
+| Questions and messages | `common/src/PasswordGenerator.App/Views/VersionDialogs.cs` |

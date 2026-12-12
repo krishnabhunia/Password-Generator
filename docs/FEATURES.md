@@ -54,28 +54,26 @@
 ## Settings and updates
 - Your choices and the design are remembered between runs.
 - The app checks GitHub for a newer version at every start.
-- An "Update to vx.y.z" button appears at the top right only when an update is found. It opens the Update window.
-- Settings has "Install updates automatically in the background", "Also offer beta (test) versions at start-up", Update… and Downgrade….
+- An "Update to vx.y.z" button appears at the top right only when an update is found. It opens the Update or downgrade window.
+- Settings has "Install updates automatically in the background", "Also offer beta (test) versions at start-up" and Update or downgrade….
 - Every download is checked against its SHA-256 before it is installed.
 
-## Updating
-- The Update window lists only versions newer than the installed one, newest first, with the date of each.
-- Three filters, each with the number of versions behind it: All, New Release and Beta Updates.
-- The latest release is selected when the window opens, and the button reads "Update to vx.y.z".
-- A release installs straight away. A beta asks once more first.
-- While it runs, the window shows the steps: download, SHA-256 check, install, restart. Cancel stops it until the files are being replaced.
-- "What's new in this version" shows the notes of the selected version, and Check again reads the list again.
-
-## Downgrading
-- The Downgrade window is a separate window with its own steps. It opens from Settings only.
-- It lists only versions older than the installed one.
-- Three filters: All Older Version, Old Beta Version and Old Release Version.
-- A downgrade always asks first.
-- A copy of the settings file is saved before anything is replaced. The newest 5 copies are kept in the backups folder next to the settings.
+## Updating and downgrading
+- Updating and downgrading share one window, "Update or downgrade". It opens from the "Update to vx.y.z" button and from Update or downgrade… in Settings.
+- The current version is on top, marked with a "Current version" badge. It stays there whatever the filter.
+- Under it come the newer versions ("Newer versions · update"), newest first, and below them the older versions ("Older versions · downgrade"). Each heading shows how many versions it holds and folds its part when pressed.
+- Three filters work on both parts at once, each with the number of versions behind it: All, Release and Beta.
+- Every version has a "What's changed" link that opens its release notes on GitHub. The current version has "What's in this version".
+- A version's line is 36 high, so about nine fit at once; the text keeps its size.
+- The latest release is selected when the window opens. An older version is never selected for you.
+- One button follows the selected version: "Update to vx.y.z" for a newer one, "Downgrade to vx.y.z" (in a second colour) for an older one.
+- A release installs straight away. A beta asks once more first. A downgrade always asks first.
+- While it runs, the window shows the steps: download, SHA-256 check, install, restart, with a settings backup first for a downgrade. Cancel stops it until the files are being replaced.
+- A copy of the settings file is saved before a downgrade replaces anything. The newest 5 copies are kept in the backups folder next to the settings.
 - After a downgrade, updates are paused so the app does not update straight back. The main window shows "Updates paused" next to the version, and the older version says so once when it starts.
 - "Resume updates" in Settings ends the pause and puts automatic install back as it was.
 - A version without a file for this copy (portable or installed) is listed but cannot be chosen.
-- Versions older than 1.5.0 do not know the pause. Their lines in the Downgrade window and the question before downgrading say so: they show the Update button again, but automatic install stays switched off.
+- Versions older than 1.5.0 do not know the pause. Their lines and the question before downgrading say so: they show the Update button again, but automatic install stays switched off.
 - Only one download runs at a time: choosing a version while a background download is running waits for it, and uses its file when it is the same version.
 
 ## Info
