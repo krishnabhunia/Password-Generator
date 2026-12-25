@@ -61,10 +61,18 @@ stage="$work/dmg"
 mkdir -p "$stage"
 ditto "$app" "$stage/Password Generator.app"
 ln -s /Applications "$stage/Applications"
+# hdiutil works out the image's size from the disk space the folder takes. A copy made on a Mac's own disk can
+# share its space with the original and then counts as almost nothing ("No space left on device"), so the size
+# is given here: what the files hold, a fifth more, and 64 MB. The spare room costs nothing once compressed.
+bytes="$(find "$stage" -type f -exec stat -f %z {} + | awk '{ sum += $1 } END { print sum + 0 }')"
+size=$(( bytes / 1048576 * 12 / 10 + 64 ))
 made=""
-for attempt in 1 2 3 4 5; do
-  # "Resource busy" now and then on build machines; a second try works.
-  if hdiutil create -volname "Password Generator" -srcfolder "$stage" -format UDZO -ov "$dmg"; then
+for attempt in 1 2 3 4 5 6; do
+  # "Resource busy" now and then on build machines; a second try works. First as HFS+, which every macOS
+  # opens; if this Mac cannot make that, in the format it chooses itself.
+  if [ "$attempt" -le 3 ]; then format="-fs HFS+"; else format=""; fi
+  # shellcheck disable=SC2086
+  if hdiutil create -volname "Password Generator" -srcfolder "$stage" -size "${size}m" $format -format UDZO -ov "$dmg"; then
     made=yes
     break
   fi
