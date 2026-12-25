@@ -15,7 +15,8 @@ public enum InstallStep { Backup, Download, Verify, Install, Restart }
 
 /// <summary>
 /// Finds new versions on GitHub Releases, downloads them with a SHA-256 check and swaps them in.
-/// Portable: the running file is replaced in place. Installed: the set-up program runs silently.
+/// Windows portable: the running file is replaced in place. Windows installed: the set-up program runs silently.
+/// macOS: the app is replaced by the one in the downloaded disk image (<see cref="MacInstaller"/>).
 /// </summary>
 public sealed class UpdateService
 {
@@ -39,7 +40,7 @@ public sealed class UpdateService
     public async Task<UpdateCheck> CheckAsync(bool includeBeta, CancellationToken ct = default)
     {
         if (BuildInfo.IsLocalBuild) return new UpdateCheck(null, "This is a local build, so it does not check for updates.");
-        if (!OperatingSystem.IsWindows()) return new UpdateCheck(null, "Updates inside the app are for Windows only.");
+        if (WhyNotHere("Updates inside the app are") is { } why) return new UpdateCheck(null, why);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -67,7 +68,7 @@ public sealed class UpdateService
     public async Task<ReleaseList> ListAsync(CancellationToken ct = default)
     {
         if (BuildInfo.IsLocalBuild) return new ReleaseList(Array.Empty<ReleaseInfo>(), "This is a local build, so it does not look for other versions.");
-        if (!OperatingSystem.IsWindows()) return new ReleaseList(Array.Empty<ReleaseInfo>(), "Changing the version inside the app is for Windows only.");
+        if (WhyNotHere("Changing the version inside the app is") is { } why) return new ReleaseList(Array.Empty<ReleaseInfo>(), why);
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -87,6 +88,18 @@ public sealed class UpdateService
         }
     }
 
+    /// <summary>Why this system cannot change the app's version from inside the app; null on Windows and macOS.</summary>
+    private static string? WhyNotHere(string what) =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? null : what + " for Windows and macOS only.";
+
+    /// <summary>
+    /// Why this copy of the app cannot put another version in its own place, or null when it can. A Mac app opened
+    /// straight from the disk image, or in a folder it may not change, still lists the versions; this says what to
+    /// do instead, before anything is downloaded.
+    /// </summary>
+    public static string? WhyCannotInstall() =>
+        OperatingSystem.IsMacOS() ? MacInstaller.WhyBlocked(BuildInfo.MacBundlePath) : null;
+
     // 20 pages are 2,000 releases; the list stops there rather than read for ever.
     private const int MaxPages = 20;
 
@@ -100,6 +113,7 @@ public sealed class UpdateService
     public Task DownloadAsync(ReleaseInfo release, CancellationToken ct = default)
     {
         if (Ready && _readyRelease?.Tag == release.Tag) return Task.CompletedTask;
+        if (WhyCannotInstall() is not null) return Task.CompletedTask; // nothing to download for a copy that cannot install it
         if (_download is { IsCompleted: false } && _downloadTag == release.Tag) return _download;
         _downloadTag = release.Tag;
         return _download = DownloadCoreAsync(release, ct);
@@ -161,7 +175,7 @@ public sealed class UpdateService
     /// </summary>
     public async Task<string> FetchAsync(ReleaseInfo release, IProgress<InstallStep>? progress, CancellationToken ct = default)
     {
-        var name = BuildInfo.IsInstalled ? UpdateFeed.SetupAssetName(release.Version) : UpdateFeed.PortableAssetName(release.Version);
+        var name = UpdateFeed.AssetName(release.Version, BuildInfo.Package);
         var asset = release.Asset(name) ?? throw new InvalidOperationException($"The release {release.Tag} has no file named {name}.");
         var sums = release.Asset(UpdateFeed.ChecksumsAssetName) ?? throw new InvalidOperationException($"The release {release.Tag} has no checksum list.");
 
@@ -210,7 +224,12 @@ public sealed class UpdateService
     /// </summary>
     public static void ApplyFile(string file, bool relaunch)
     {
-        if (BuildInfo.IsInstalled)
+        if (OperatingSystem.IsMacOS())
+        {
+            var bundle = BuildInfo.MacBundlePath ?? throw new InvalidOperationException(MacInstaller.WhyBlocked(null));
+            MacInstaller.Apply(file, bundle, relaunch);
+        }
+        else if (BuildInfo.IsInstalled)
         {
             var args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" + (relaunch ? " /relaunch=1" : "");
             Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = true });
@@ -234,11 +253,23 @@ public sealed class UpdateService
         }
     }
 
+    /// <summary>
+    /// The same for the Update and the Downgrade pipeline. On macOS the app is copied out of its disk image, which
+    /// takes a few seconds, so it runs off the window's thread; on Windows it is done before this returns.
+    /// </summary>
+    public static Task ApplyFileAsync(string file, bool relaunch)
+    {
+        if (OperatingSystem.IsMacOS()) return Task.Run(() => ApplyFile(file, relaunch));
+        ApplyFile(file, relaunch);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Removes what a previous update left behind.</summary>
     public static void CleanUp()
     {
         try
         {
+            if (OperatingSystem.IsMacOS() && BuildInfo.MacBundlePath is { } bundle) MacInstaller.CleanUp(bundle);
             var old = BuildInfo.ExePath + ".old";
             if (old.Length > 4 && File.Exists(old)) File.Delete(old);
             if (Directory.Exists(AppState.UpdatesDir))

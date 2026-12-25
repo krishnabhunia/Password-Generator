@@ -16,11 +16,12 @@ public sealed class UpdatePipeline(UpdateService updates)
     {
         if (release.Version.CompareTo(BuildInfo.Version) <= 0)
             throw new InvalidOperationException($"Version {release.Version} is not newer than the current one, so it is not an update.");
+        if (UpdateService.WhyCannotInstall() is { } blocked) throw new InvalidOperationException(blocked);
         var file = await updates.FetchChosenAsync(release, progress, ct);
         ct.ThrowIfCancellationRequested();
         progress.Report(InstallStep.Install);
         AppState.Save();
-        UpdateService.ApplyFile(file, relaunch: true);
+        await UpdateService.ApplyFileAsync(file, relaunch: true);
         progress.Report(InstallStep.Restart);
     }
 }
@@ -41,6 +42,7 @@ public sealed class DowngradePipeline(UpdateService updates)
     {
         if (release.Version.CompareTo(BuildInfo.Version) >= 0)
             throw new InvalidOperationException($"Version {release.Version} is not older than the current one, so it is not a downgrade.");
+        if (UpdateService.WhyCannotInstall() is { } blocked) throw new InvalidOperationException(blocked);
 
         progress.Report(InstallStep.Backup);
         AppState.Save();
@@ -57,7 +59,7 @@ public sealed class DowngradePipeline(UpdateService updates)
         {
             // A downloaded update must not go in as the app closes.
             updates.DropUnless(null);
-            UpdateService.ApplyFile(file, relaunch: true);
+            await UpdateService.ApplyFileAsync(file, relaunch: true);
         }
         catch
         {

@@ -16,9 +16,9 @@
 - Generated passwords are never saved to disk, and no password is ever sent anywhere.
 
 ## Changing a password
-- A Change a password window opens from the "Change a password…" button ("Change…" in the Fluent Light design), the key icon at the bottom, or Ctrl+K.
+- A Change a password window opens from the "Change a password…" button ("Change…" in the Fluent Light design), the key icon at the bottom, or Ctrl+K (Command+K on a Mac).
 - Paste the password you use now. It is hidden by default, with Show, Paste and Forget it.
-- That current password is kept after a restart, stored on this PC only and encrypted with your Windows sign-in.
+- That current password is kept after a restart, stored on this computer only and encrypted: on Windows with your Windows sign-in, on a Mac with a key kept in your login keychain.
 - The new password is the one from the generator; New makes another.
 - A typing order you build yourself from Current, New, Tab, Enter and Wait 1 s. Add, remove and move the steps; the order is remembered.
 - "Type it into that window" switches to the window you used last and types the order into it at once, as KeePass does.
@@ -29,9 +29,11 @@
 - After typing, the window is ready again and says what was typed. Nothing else changes.
 - The current password stays exactly as it is until you change it yourself with Paste, by typing in the box, or with Forget it.
 - The new password stays on screen after typing, until you press New or Regenerate.
-- Copy, between Show/Hide and New, copies the whole new password, also while it is hidden. The button reads Copied for 2 seconds, and Ctrl+Shift+C does the same.
+- Copy, between Show/Hide and New, copies the whole new password, also while it is hidden. The button reads Copied for 2 seconds, and Ctrl+Shift+C does the same (Shift+Command+C on a Mac).
 - A copied new password is cleared from the clipboard after 30 seconds, but only if the clipboard still holds it. Off, 10, 30 or 60 seconds is chosen in Settings, and a waiting password is cleared when the app closes.
 - On Windows the copied new password is kept out of Win + V clipboard history and cloud clipboard.
+- On a Mac the copied new password is marked as a password, so clipboard managers leave it out, and it stays on this Mac: it is not sent to your other Apple devices.
+- On a Mac, macOS asks before an app may type into another one. Until Password Generator is allowed under Privacy & Security, Accessibility, the window shows an "Allow typing in System Settings" button and types nothing.
 
 ## Designs
 - Two-pane Light (the default): choices on the left, password on the right.
@@ -74,7 +76,7 @@
 - A copy of the settings file is saved before a downgrade replaces anything. The newest 5 copies are kept in the backups folder next to the settings.
 - After a downgrade, updates are paused so the app does not update straight back. The main window shows "Updates paused" next to the version, and the older version says so once when it starts.
 - "Resume updates" in Settings ends the pause and puts automatic install back as it was.
-- A version without a file for this copy (portable or installed) is listed but cannot be chosen.
+- A version without a file for this copy (portable, installed or Mac app) is listed but cannot be chosen.
 - Versions older than 1.5.0 do not know the pause. Their lines and the question before downgrading say so: they show the Update button again, but automatic install stays switched off.
 - Only one download runs at a time: choosing a version while a background download is running waits for it, and uses its file when it is the same version.
 
@@ -85,3 +87,10 @@
 
 ## Windows packages
 - A portable version (one file, nothing to install) and an installed version (set-up program, Start menu entry, uninstaller).
+
+## Mac app
+- One app for Apple silicon and Intel Macs, downloaded as a disk image (.dmg): open it and drag Password Generator into Applications. It needs macOS 14 or later.
+- Everything above works on a Mac as it does on Windows: the four designs, resizing, the Change a password window with typing into another window, the clipboard clearing, and Update or downgrade.
+- The Mac app updates and downgrades itself from the disk image of the chosen version, after the same SHA-256 check. The replaced app is removed at the next start.
+- If macOS does not let the app replace itself, it opens the checked disk image instead, so the new version can be dragged into Applications by hand.
+- The app's own menu has About Password Generator and Settings… (Command+comma).

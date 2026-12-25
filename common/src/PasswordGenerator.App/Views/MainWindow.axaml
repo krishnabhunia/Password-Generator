@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:PasswordGenerator.App.ViewModels"
         xmlns:v="using:PasswordGenerator.App.Views"
+        xmlns:s="using:PasswordGenerator.App.Services"
         x:Class="PasswordGenerator.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="Password Generator"
@@ -27,7 +28,7 @@
       <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" Height="36">
         <TextBlock Classes="sub" Text="Passwords are never sent anywhere." TextTrimming="CharacterEllipsis" />
         <TextBlock Grid.Column="1" Classes="sub" Text="{Binding VersionText}" Margin="8,0,6,0" />
-        <Button Grid.Column="2" Classes="icon" Command="{Binding ChangePasswordCommand}" AutomationProperties.Name="Change a password" ToolTip.Tip="Change a password (Ctrl+K)">
+        <Button Grid.Column="2" Classes="icon" Command="{Binding ChangePasswordCommand}" AutomationProperties.Name="Change a password" ToolTip.Tip="{x:Static s:PlatformText.ChangeTip}">
           <Viewbox Width="16" Height="16">
             <Canvas Width="24" Height="24">
               <Path Classes="icon" Data="{StaticResource Icon.Key}" Stroke="{DynamicResource Pg.SubText}" />

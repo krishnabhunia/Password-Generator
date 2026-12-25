@@ -54,6 +54,7 @@ public sealed class ChangePasswordViewModel : ObservableObject
     private readonly DispatcherTimer _copiedTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _newCopied;
     private string _copyNote = "";
+    private bool _hadBlocker;
 
     public ChangePasswordViewModel(MainViewModel main, SecretFile store, IKeyboardTyper typer, IEnumerable<string>? savedOrder,
         TypingDelays? delays = null, ClipboardGuard? clipboard = null)
@@ -79,6 +80,7 @@ public sealed class ChangePasswordViewModel : ObservableObject
         CopyNewCommand = new RelayCommand(() => LastCopy = CopyNewAsync());
         ResetCommand = new RelayCommand(() => SetSteps(TypingOrder.Default));
         TypeCommand = new RelayCommand(Type, () => CanType);
+        AllowCommand = new RelayCommand(() => _typer.ResolveBlocker());
         CharDelayDownCommand = new RelayCommand(() => CharDelayMs -= TypingDelays.CharStepMs);
         CharDelayUpCommand = new RelayCommand(() => CharDelayMs += TypingDelays.CharStepMs);
         TabDelayDownCommand = new RelayCommand(() => TabDelayMs -= TypingDelays.KeyStepMs);
@@ -94,10 +96,12 @@ public sealed class ChangePasswordViewModel : ObservableObject
     public ICommand ForgetCommand { get; }
     public ICommand PasteCommand { get; }
     public RelayCommand NewCommand { get; }
-    /// <summary>Copies the new password (also while it is hidden). Ctrl+Shift+C does the same.</summary>
+    /// <summary>Copies the new password (also while it is hidden). Ctrl+Shift+C does the same (Shift+Command+C on a Mac).</summary>
     public ICommand CopyNewCommand { get; }
     public ICommand ResetCommand { get; }
     public RelayCommand TypeCommand { get; }
+    /// <summary>Opens the place where the system lets this app type into other windows (macOS: Accessibility).</summary>
+    public ICommand AllowCommand { get; }
     public ICommand CharDelayDownCommand { get; }
     public ICommand CharDelayUpCommand { get; }
     public ICommand TabDelayDownCommand { get; }
@@ -213,10 +217,10 @@ public sealed class ChangePasswordViewModel : ObservableObject
     public string NewDisplayWrapped => string.Join('\u200B', NewDisplay.EnumerateRunes().Select(r => r.ToString()));
     public string NewHint => _main.Password.Length == 0 ? "no elements are switched on" : $"from the generator, {_main.Password.Length} characters";
     public string StoreNote => _store.CanStore
-        ? "Kept after a restart, locked with your Windows sign-in. It changes only when you change it."
+        ? $"Kept after a restart, locked with your {PlatformText.SignIn}. It changes only when you change it."
         : "On this system it is kept only until the app closes. It changes only when you change it.";
 
-    public string TargetTitle => !_typer.Available ? "Typing into other windows works on Windows only"
+    public string TargetTitle => !_typer.Available ? PlatformText.TypingUnavailable
         : _target?.Title ?? "No other window is open";
     public bool HasTarget => _target is not null;
 
@@ -248,14 +252,21 @@ public sealed class ChangePasswordViewModel : ObservableObject
     /// <summary>What stands in the way of typing, or what went wrong last time. Empty when all is well.</summary>
     public string Problem =>
         _error.Length > 0 ? _error
-        : !_typer.Available ? "Typing into other windows works on Windows only."
-        : TypingOrder.Problem(CurrentSteps, _current, NewPassword)
+        : !_typer.Available ? PlatformText.TypingUnavailable + "."
+        : _typer.Blocker
+          ?? TypingOrder.Problem(CurrentSteps, _current, NewPassword)
           ?? (_target is null ? "Open the website or app first, and click into its first password box." : "");
 
     public bool HasProblem => Problem.Length > 0;
     public bool ShowHint => !HasProblem && !HasLastTyped;
     public bool ShowLastTyped => !HasProblem && HasLastTyped;
-    public bool CanType => IsIdle && _typer.Available && _target is not null && TypingOrder.Problem(CurrentSteps, _current, NewPassword) is null;
+    public bool CanType => IsIdle && _typer.Available && _typer.Blocker is null && _target is not null
+        && TypingOrder.Problem(CurrentSteps, _current, NewPassword) is null;
+
+    /// <summary>True while the system has not yet allowed this app to type into other windows; a button offers to allow it.</summary>
+    public bool HasBlocker => _typer.Available && _typer.Blocker is not null;
+    public bool NoBlocker => !HasBlocker;
+    public string BlockerAction => _typer.BlockerAction ?? "";
 
     private IReadOnlyList<TypingStep> CurrentSteps => Steps.Select(s => s.Step).ToArray();
 
@@ -264,6 +275,8 @@ public sealed class ChangePasswordViewModel : ObservableObject
     {
         if (!IsIdle) return;
         var found = _typer.FindTarget();
+        // The user may just have come back from allowing the typing in the system's settings.
+        if (HasBlocker != _hadBlocker) Changed();
         if (found?.Handle == _target?.Handle && found?.Title == _target?.Title) return;
         _target = found;
         _error = "";
@@ -290,7 +303,7 @@ public sealed class ChangePasswordViewModel : ObservableObject
             NewCopied = true;
             _copiedTimer.Stop();
             _copiedTimer.Start();
-            CopyNote = ClipboardClear.CopiedNote(seconds, _clipboard.KeepsOutOfHistory);
+            CopyNote = ClipboardClear.CopiedNote(seconds, _clipboard.PrivacyNote);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -395,6 +408,10 @@ public sealed class ChangePasswordViewModel : ObservableObject
 
     private void Changed()
     {
+        _hadBlocker = HasBlocker;
+        Raise(nameof(HasBlocker));
+        Raise(nameof(NoBlocker));
+        Raise(nameof(BlockerAction));
         Raise(nameof(Problem));
         Raise(nameof(HasProblem));
         Raise(nameof(ShowHint));

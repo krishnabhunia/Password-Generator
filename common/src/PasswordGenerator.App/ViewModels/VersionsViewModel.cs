@@ -97,7 +97,7 @@ public sealed class VersionRowVm : ObservableObject
 public sealed class VersionsViewModel : ObservableObject
 {
     private readonly AppVersion _current;
-    private readonly bool _installedCopy;
+    private readonly PackageKind _package;
     private VersionSides _all = VersionSides.None;
     private VersionSides _shown = VersionSides.None;
     private IReadOnlyList<VersionRowVm> _newerRows = Array.Empty<VersionRowVm>();
@@ -117,10 +117,11 @@ public sealed class VersionsViewModel : ObservableObject
     private bool _loaded;
     private AppVersion? _prefer;
 
-    public VersionsViewModel(AppVersion current, bool installedCopy)
+    /// <param name="package">How this copy was put on the computer: it decides which file of a release it can use.</param>
+    public VersionsViewModel(AppVersion current, PackageKind package)
     {
         _current = current;
-        _installedCopy = installedCopy;
+        _package = package;
         _currentRow = new VersionRowVm(current, null, Select);
         Filters = VersionLists.Filters.Select((filter, index) => new FilterVm(VersionLists.Label(filter), () => SelectFilter(index))).ToArray();
         Filters[0].IsOn = true;
@@ -240,7 +241,7 @@ public sealed class VersionsViewModel : ObservableObject
         var keep = _prefer ?? Selected?.Choice?.Release.Version;
         var keepCurrent = _prefer is null && Selected is { IsCurrent: true };
         _prefer = null;
-        _all = VersionLists.Sides(releases, _current, _installedCopy);
+        _all = VersionLists.Sides(releases, _current, _package);
         _loaded = true;
         IsChecking = false;
         CheckedText = checkedText;

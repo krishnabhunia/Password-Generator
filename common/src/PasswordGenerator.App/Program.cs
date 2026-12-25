@@ -10,6 +10,12 @@ internal static class Program
     public static int Main(string[] args)
     {
         AppState.ReadArguments(args);
+        if (AppState.VersionOnly)
+        {
+            // For the pipeline's checks: a Mac program file carries no version a tool could read from outside.
+            Console.Out.WriteLine(BuildInfo.VersionText);
+            return 0;
+        }
         try
         {
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

@@ -1,12 +1,17 @@
-# One workflow for every platform (Windows today; macOS and Android join when they have source).
+# One workflow for every platform (Windows and macOS today; Android joins when it has source).
 #
 #   pull request -> beta   x.y.z-betaNNN  (a pre-release, built from the pull request's commit)
 #   main         -> full   x.y.z          (the release users update to)
 #
+# Four jobs: Version -> Windows and macOS side by side (build, self-test, install test) -> Package and release.
+#
 # The run's Artifacts box holds exactly one file: PasswordGenerator_<version>.zip
-#   portable/PasswordGenerator_<version>.exe      one file, nothing to install
-#   windows-x64/PasswordGenerator_<version>.exe   set-up program
-#   macOS/…dmg and Android/…apk are added by common/scripts/release.py when those builds exist.
+#   portable/PasswordGenerator_<version>.exe      Windows: one file, nothing to install
+#   windows-x64/PasswordGenerator_<version>.exe   Windows: set-up program
+#   macOS/PasswordGenerator_<version>.dmg         Mac app for Apple silicon and Intel
+#   Android/…apk is added by common/scripts/release.py when that build exists.
+# While a run is going, the two builds hand their files to the last job as "windows-build" and "macos-build".
+# The last job removes both when it is done, so only the ZIP stays.
 name: Password Generator build and release
 
 on:
@@ -41,17 +46,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build, test and release
-    runs-on: windows-latest
-    timeout-minutes: 45
+  plan:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Pull requests from forks cannot publish, so they are not built here.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      base: ${{ steps.plan.outputs.base }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+      built: ${{ steps.plan.outputs.built }}
+      json: ${{ steps.plan.outputs.json }}
     env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
-      DOTNET_NOLOGO: '1'
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
@@ -60,25 +70,38 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Test the release scripts
-        shell: bash
-        run: python common/scripts/annotate.py "Release script tests" -- python -m unittest discover -s common/scripts -p "test_*.py"
+        run: python3 common/scripts/annotate.py "Release script tests" -- python3 -m unittest discover -s common/scripts -p "test_*.py"
 
       - name: Work out the version
         id: plan
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --tags --force --quiet origin
-          python common/scripts/release.py plan --event-name "$GITHUB_EVENT_NAME" --event "$GITHUB_EVENT_PATH" \
+          python3 common/scripts/release.py plan --event-name "$GITHUB_EVENT_NAME" --event "$GITHUB_EVENT_PATH" \
             --ref "$GITHUB_REF" --head "$HEAD_SHA" --repo "$GITHUB_REPOSITORY" --reserve
           echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          # The whole plan on one line, for the last job.
+          echo "json=$(python3 -c 'import json; print(json.dumps(json.load(open("release-plan.json"))))')" >> "$GITHUB_OUTPUT"
 
       - name: Check docs/FEATURES.md
-        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python common/scripts/release.py features --plan release-plan.json --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"
+        run: python3 common/scripts/release.py features --plan release-plan.json --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"
+
+  windows:
+    name: Windows build, self-test and install test
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -89,10 +112,10 @@ jobs:
 
       - name: Build the portable app
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
           SOURCE_PR: ${{ github.event.pull_request.number }}
-          BUILD_TIME: ${{ steps.plan.outputs.built }}
-          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+          BUILD_TIME: ${{ needs.plan.outputs.built }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           python common/scripts/annotate.py "Build" -- dotnet publish common/src/PasswordGenerator.App/PasswordGenerator.App.csproj -c Release -r win-x64 -o out/portable "-p:PwgVersion=$env:VERSION" "-p:PwgSourcePr=$env:SOURCE_PR" "-p:PwgSourceCommit=$env:HEAD_SHA" "-p:PwgBuildTimeUtc=$env:BUILD_TIME" "-p:PwgReleaseTag=$env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -129,8 +152,8 @@ jobs:
 
       - name: Build the set-up program
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
-          BASE_VERSION: ${{ steps.plan.outputs.base }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BASE_VERSION: ${{ needs.plan.outputs.base }}
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
@@ -144,7 +167,7 @@ jobs:
       - name: Install, check and uninstall
         timeout-minutes: 10
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           function Fail($message) { Write-Output "::error title=Install test::$message"; exit 1 }
           $dir = Join-Path $env:RUNNER_TEMP 'pwg-install'
@@ -165,26 +188,176 @@ jobs:
           if (Test-Path $exe) { Fail 'PasswordGenerator.exe is still there after uninstalling' }
           Write-Output "::notice title=Install test::Installed $env:VERSION for the current user, checked it and uninstalled it"
 
-      - name: Package into one ZIP
-        shell: bash
+      - name: Hand the Windows files to the last job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-build
+          path: |
+            out/portable/PasswordGenerator.exe
+            out/installer/PasswordGenerator_${{ needs.plan.outputs.version }}.exe
+            out/screenshots.zip
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  macos:
+    name: macOS build, self-test and install test
+    needs: plan
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      APP: out/Password Generator.app/Contents/MacOS/PasswordGenerator
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Unit tests
+        run: python3 common/scripts/annotate.py "Unit tests (macOS)" -- dotnet test common/tests/PasswordGenerator.Core.Tests/PasswordGenerator.Core.Tests.csproj -c Release
+
+      # One app for Apple silicon and Intel Macs, signed for local use, inside a disk image (macOS/build.sh).
+      - name: Build the app and its disk image
         env:
-          VERSION: ${{ steps.plan.outputs.version }}
+          SOURCE_PR: ${{ github.event.pull_request.number }}
+          BUILD_TIME: ${{ needs.plan.outputs.built }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          python common/scripts/release.py package --version "$VERSION" \
-            --portable out/portable/PasswordGenerator.exe \
-            --installer "out/installer/PasswordGenerator_$VERSION.exe" --out dist
+          python3 common/scripts/annotate.py "Build (macOS)" -- macOS/build.sh "$VERSION" out \
+            "-p:PwgSourcePr=$SOURCE_PR" "-p:PwgSourceCommit=$HEAD_SHA" "-p:PwgBuildTimeUtc=$BUILD_TIME" "-p:PwgReleaseTag=$RELEASE_TAG"
+          found="$("$APP" --version)"
+          if [ "$found" != "$VERSION" ]; then
+            echo "::error title=Build (macOS)::The program reports version '$found', expected '$VERSION'"
+            exit 1
+          fi
+          mb=$(( $(stat -f%z "out/PasswordGenerator_$VERSION.dmg") / 1048576 ))
+          echo "::notice title=Build (macOS)::PasswordGenerator_$VERSION.dmg, $mb MB, for $(lipo -archs "$APP")"
+
+      # Opens every design and window, fails when anything is cut off, and saves a picture of each. On a Mac it
+      # also checks the keychain store, the clipboard marks, the typing (when macOS allows it on the build machine)
+      # and installs the disk image over a stand-in app the way an update does.
+      - name: Self-test of the app in every design
+        timeout-minutes: 12
+        run: |
+          shots="$RUNNER_TEMP/smoke"
+          # A picture of the whole screen while the app is open, for the menu bar. It is only for looking at.
+          ( sleep 25; screencapture -x "$shots/whole-screen.png" 2>/dev/null || true ) &
+          python3 common/scripts/selftest.py --title "Self-test (macOS)" --shots "$shots" --zip out/screenshots.zip --timeout 480 \
+            --expect "Arm64" -- "$APP" --smoke-test "$shots" --data-dir "$RUNNER_TEMP/smoke-data" \
+            --update-file "$PWD/out/PasswordGenerator_$VERSION.dmg"
+
+      # The same app file holds the program for Intel Macs. Rosetta runs that half here.
+      - name: Self-test of the Intel half
+        timeout-minutes: 15
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then softwareupdate --install-rosetta --agree-to-license; fi
+          found="$(arch -x86_64 "$APP" --version)"
+          if [ "$found" != "$VERSION" ]; then
+            echo "::error title=Build (macOS)::The Intel half reports version '$found', expected '$VERSION'"
+            exit 1
+          fi
+          shots="$RUNNER_TEMP/smoke-intel"
+          python3 common/scripts/selftest.py --title "Self-test (macOS, Intel half)" --shots "$shots" --timeout 720 \
+            --expect "X64" -- arch -x86_64 "$APP" --smoke-test "$shots" --data-dir "$RUNNER_TEMP/smoke-intel-data"
+
+      - name: Install from the disk image, check and remove
+        timeout-minutes: 5
+        run: |
+          fail() { echo "::error title=Install test (macOS)::$1"; hdiutil detach "$mount" -force >/dev/null 2>&1 || true; exit 1; }
+          mount="$RUNNER_TEMP/pwg-image"
+          target="$RUNNER_TEMP/pwg-install"
+          mkdir -p "$mount" "$target"
+          hdiutil attach "out/PasswordGenerator_$VERSION.dmg" -nobrowse -readonly -noautoopen -mountpoint "$mount" >/dev/null || fail "The disk image could not be opened"
+          [ -d "$mount/Password Generator.app" ] || fail "The disk image does not hold Password Generator.app"
+          [ "$(readlink "$mount/Applications")" = "/Applications" ] || fail "The disk image has no shortcut to Applications"
+          ditto "$mount/Password Generator.app" "$target/Password Generator.app" || fail "The app could not be copied out of the disk image"
+          hdiutil detach "$mount" -force >/dev/null
+          app="$target/Password Generator.app"
+          codesign --verify --deep --strict "$app" || fail "The installed app's signature does not check out"
+          found="$("$app/Contents/MacOS/PasswordGenerator" --version)"
+          [ "$found" = "$VERSION" ] || fail "The installed app reports version '$found', expected '$VERSION'"
+          shown="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+          [ "$shown" = "$VERSION" ] || fail "Finder would show version '$shown', expected '$VERSION'"
+          kinds="$(lipo -archs "$app/Contents/MacOS/PasswordGenerator")"
+          case "$kinds" in *arm64*) ;; *) fail "The app has no program for Apple silicon ($kinds)";; esac
+          case "$kinds" in *x86_64*) ;; *) fail "The app has no program for Intel Macs ($kinds)";; esac
+          [ -s "$app/Contents/Resources/PasswordGenerator.icns" ] || fail "The app has no icon"
+          rm -rf "$target"
+          echo "::notice title=Install test (macOS)::Copied $VERSION out of the disk image, checked its signature, version, icon and both kinds of Mac ($kinds), and removed it"
+
+      - name: Hand the Mac files to the last job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: macos-build
+          path: |
+            out/PasswordGenerator_${{ needs.plan.outputs.version }}.dmg
+            out/screenshots.zip
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  release:
+    name: Package and release
+    needs: [plan, windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      # To remove "windows-build" and "macos-build" at the end.
+      actions: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Collect the Windows and Mac files
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name windows-build --dir in/windows
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name macos-build --dir in/macos
+          # One ZIP of pictures, with a folder for each system.
+          mkdir -p shots/windows shots/macOS out
+          unzip -q in/windows/screenshots.zip -d shots/windows
+          unzip -q in/macos/screenshots.zip -d shots/macOS
+          (cd shots && zip -q -r ../out/screenshots.zip .)
+
+      - name: Package into one ZIP
+        run: |
+          python3 common/scripts/release.py package --version "$VERSION" \
+            --portable in/windows/portable/PasswordGenerator.exe \
+            --installer "in/windows/installer/PasswordGenerator_$VERSION.exe" \
+            --dmg "in/macos/PasswordGenerator_$VERSION.dmg" --out dist
 
       - name: Upload the ZIP (the only file in the Artifacts box)
         uses: actions/upload-artifact@v7.0.2
         with:
-          path: dist/PasswordGenerator_${{ steps.plan.outputs.version }}.zip
+          path: dist/PasswordGenerator_${{ needs.plan.outputs.version }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish the beta or the full release
-        if: steps.plan.outputs.publish == 'true'
-        shell: bash
+        if: needs.plan.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: python common/scripts/release.py publish --plan release-plan.json --dist dist --screenshots out/screenshots.zip
+          PLAN: ${{ needs.plan.outputs.json }}
+        run: |
+          printf '%s' "$PLAN" > release-plan.json
+          python3 common/scripts/release.py publish --plan release-plan.json --dist dist --screenshots out/screenshots.zip
+
+      # Last, so that this job can be run again if a step above failed.
+      - name: Remove the hand-over files (the Artifacts box keeps the ZIP alone)
+        run: |
+          for name in windows-build macos-build; do
+            for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"$name\") | .id"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            done
+          done

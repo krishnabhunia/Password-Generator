@@ -1,5 +1,16 @@
 # What's new
 
+## 1.10.0
+- Password Generator now runs on a Mac. It is one app for Apple silicon and Intel Macs, downloaded as a disk image (.dmg): open it and drag the app into Applications.
+- The Mac app has what the Windows app has: the four designs, resizable windows with dividers, the Change a password window, and Update or downgrade.
+- On a Mac the current password is kept encrypted with a key that is stored in your login keychain.
+- Typing into another window works on a Mac too. macOS asks first: until Password Generator is allowed under Privacy & Security, Accessibility, the window shows an "Allow typing in System Settings" button and types nothing.
+- On a Mac a copied new password is marked as a password, so clipboard managers leave it out, and it is not sent to your other Apple devices.
+- On a Mac the shortcuts use the Command key: Command+K opens Change a password, Shift+Command+C copies the new password.
+- The Mac app updates and downgrades itself from the release's disk image, with the same SHA-256 check as on Windows.
+- Every release ZIP now also holds macOS/PasswordGenerator_<version>.dmg.
+- On Windows nothing changes.
+
 ## 1.9.0
 - Update or downgrade: the versions are now one list, newest first. New versions are on top, the current version is in its place, old versions are below. Nothing folds any more.
 - Every line has two tags: New, Current or Old, and Release or Beta.

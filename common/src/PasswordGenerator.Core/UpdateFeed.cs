@@ -16,6 +16,17 @@ public sealed record ReleaseInfo(AppVersion Version, string Tag, bool Prerelease
         Assets.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
 }
 
+/// <summary>How this copy of the app was put on the computer; it decides which file of a release it can use.</summary>
+public enum PackageKind
+{
+    /// <summary>Windows, one file that replaces itself.</summary>
+    Portable,
+    /// <summary>Windows, installed with the set-up program.</summary>
+    Setup,
+    /// <summary>macOS, an app bundle that came from the .dmg.</summary>
+    MacApp,
+}
+
 /// <summary>Reads the list of releases GitHub returns and chooses the one to update to.</summary>
 public static class UpdateFeed
 {
@@ -35,6 +46,16 @@ public static class UpdateFeed
 
     public static string PortableAssetName(AppVersion v) => $"PasswordGenerator_{v}_portable.exe";
     public static string SetupAssetName(AppVersion v) => $"PasswordGenerator_{v}_setup.exe";
+    /// <summary>The Mac disk image: one file for Apple Silicon and Intel.</summary>
+    public static string MacAssetName(AppVersion v) => $"PasswordGenerator_{v}.dmg";
+
+    /// <summary>The file of a release that a copy of the app updates itself from.</summary>
+    public static string AssetName(AppVersion v, PackageKind kind) => kind switch
+    {
+        PackageKind.Setup => SetupAssetName(v),
+        PackageKind.MacApp => MacAssetName(v),
+        _ => PortableAssetName(v),
+    };
 
     /// <summary>Releases with a version we understand; drafts and unknown tags are skipped.</summary>
     /// <remarks>Accepts GitHub's release list or a single release.</remarks>

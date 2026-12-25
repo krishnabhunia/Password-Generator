@@ -16,15 +16,35 @@ public static class AppState
     /// <summary>Copies of the settings file, saved before each downgrade.</summary>
     public static string BackupsDir => Path.Combine(DataDir, "backups");
     public static string LogPath => Path.Combine(DataDir, "app.log");
-    /// <summary>The current password of the Change a password window, encrypted with the Windows sign-in.</summary>
+    /// <summary>The current password of the Change a password window, encrypted with the Windows or the Mac sign-in.</summary>
     public static string CurrentPasswordPath => Path.Combine(DataDir, "current.bin");
 
-    /// <summary>The encrypted store. Where no encryption is available (not Windows) nothing is written at all.</summary>
-    public static SecretFile CurrentPasswordStore() =>
-        new(CurrentPasswordPath, OperatingSystem.IsWindows() ? new DpapiProtector() : null);
+    /// <summary>
+    /// The encrypted store: Windows data protection on Windows, a key from the login keychain on macOS.
+    /// Where neither is available nothing is written at all.
+    /// </summary>
+    public static SecretFile CurrentPasswordStore() => new(CurrentPasswordPath, Protector());
+
+    private static ISecretProtector? Protector()
+    {
+        if (OperatingSystem.IsWindows()) return new DpapiProtector();
+        // The self-test has its own keychain entry and gives up quickly, so a build machine never waits for a person.
+        if (OperatingSystem.IsMacOS())
+            return SmokeTestDir is null ? new KeychainProtector() : new KeychainProtector(KeychainProtector.SelfTestAccount, 20_000, giveUpAfterFailure: true);
+        return null;
+    }
 
     /// <summary>Folder for the self-test's pictures and result; null in normal use.</summary>
     public static string? SmokeTestDir { get; private set; }
+
+    /// <summary>
+    /// Only with the self-test, on macOS: a disk image (.dmg) of the app. The self-test installs it over a copy
+    /// of the app in its own folder, the way an update does, and checks the result. The real app is not touched.
+    /// </summary>
+    public static string? UpdateFileForSelfTest { get; private set; }
+
+    /// <summary>True when the app was started only to print its version (<c>--version</c>).</summary>
+    public static bool VersionOnly { get; private set; }
 
     public static AppSettings Settings { get; set; } = new();
 
@@ -44,6 +64,8 @@ public static class AppState
             {
                 case "--data-dir" when next is not null: DataDir = Path.GetFullPath(next); dataDirGiven = true; i++; break;
                 case "--smoke-test" when next is not null: SmokeTestDir = Path.GetFullPath(next); i++; break;
+                case "--update-file" when next is not null: UpdateFileForSelfTest = Path.GetFullPath(next); i++; break;
+                case "--version": VersionOnly = true; break;
             }
         }
         // The self-test changes settings and clears the stored current password, so it must never

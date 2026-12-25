@@ -29,7 +29,18 @@ public static class BuildInfo
     public static bool IsInstalled =>
         OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, "unins000.exe"));
 
-    public static string InstallKind => IsInstalled ? "Installed" : "Portable";
+    /// <summary>On macOS the app folder ("…/Password Generator.app") this program runs from; null elsewhere or outside one.</summary>
+    public static string? MacBundlePath => OperatingSystem.IsMacOS() ? MacAppBundle.FromExecutable(ExePath) : null;
+
+    /// <summary>Which file of a release this copy updates itself from.</summary>
+    public static PackageKind Package =>
+        OperatingSystem.IsMacOS() ? PackageKind.MacApp : IsInstalled ? PackageKind.Setup : PackageKind.Portable;
+
+    public static string InstallKind =>
+        OperatingSystem.IsMacOS() ? (MacBundlePath is null ? "Mac program file" : "Mac app") : IsInstalled ? "Installed" : "Portable";
+
+    /// <summary>What the Info window shows as the program: the app folder on macOS, the program file elsewhere.</summary>
+    public static string ProgramPath => MacBundlePath ?? ExePath;
 
     private static string Meta(string key) =>
         Asm.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value ?? "";

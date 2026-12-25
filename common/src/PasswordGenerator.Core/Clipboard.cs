@@ -14,11 +14,20 @@ public static class ClipboardClear
 
     public static string Label(int seconds) => seconds <= 0 ? "Off" : seconds + " s";
 
+    /// <summary>What Windows keeps a copied password out of.</summary>
+    public const string WindowsPrivacyNote = "not saved to Win + V history";
+    /// <summary>What macOS keeps a copied password away from (Universal Clipboard).</summary>
+    public const string MacPrivacyNote = "not sent to your other Apple devices";
+
     /// <summary>The line shown under the new password after Copy.</summary>
-    public static string CopiedNote(int seconds, bool keptOutOfHistory)
+    public static string CopiedNote(int seconds, bool keptOutOfHistory) =>
+        CopiedNote(seconds, keptOutOfHistory ? WindowsPrivacyNote : null);
+
+    /// <summary>The same, with the words for what this system keeps the copied password out of (null: nothing).</summary>
+    public static string CopiedNote(int seconds, string? privacyNote)
     {
         var note = seconds > 0 ? $"Copied. Clears from the clipboard in {seconds} s" : "Copied";
-        return keptOutOfHistory ? note + " · not saved to Win + V history" : note + ".";
+        return string.IsNullOrEmpty(privacyNote) ? note + "." : note + " · " + privacyNote;
     }
 
     public const string ClearedNote = "Cleared from the clipboard.";
@@ -28,8 +37,14 @@ public static class ClipboardClear
 /// <summary>The clipboard as the Copy button of the Change a password window uses it.</summary>
 public interface IPasswordClipboard
 {
-    /// <summary>True when copied text is kept out of clipboard history and cloud clipboard (Win + V on Windows).</summary>
+    /// <summary>
+    /// True when copied text is kept out of clipboard history and cloud clipboard (Win + V on Windows,
+    /// Universal Clipboard and clipboard managers on macOS).
+    /// </summary>
     bool KeepsOutOfHistory { get; }
+
+    /// <summary>The words after "Copied…" that say what the copy is kept out of, or null when nothing is.</summary>
+    string? PrivacyNote => KeepsOutOfHistory ? ClipboardClear.WindowsPrivacyNote : null;
     Task SetAsync(string text);
     Task<string?> GetAsync();
     Task ClearAsync();
@@ -58,6 +73,9 @@ public sealed class ClipboardGuard
     }
 
     public bool KeepsOutOfHistory => _clipboard.KeepsOutOfHistory;
+
+    /// <summary>What the clipboard keeps a copied password out of, in words for the note under Copy; null when nothing.</summary>
+    public string? PrivacyNote => _clipboard.PrivacyNote;
 
     /// <summary>Raised after the guard cleared the clipboard.</summary>
     public event Action? Cleared;

@@ -47,10 +47,10 @@ public partial class ChangePasswordWindow : Window
         DataContext = _vm;
         _vm.ClipboardReader = async () => Clipboard is { } reader ? await reader.TryGetTextAsync() : null;
         _vm.ClearSeconds = () => AppState.Settings.ClipboardClearSeconds;
-        // Ctrl+Shift+C copies the new password, also while the current password box has the focus.
+        // Ctrl+Shift+C (Shift+Command+C on a Mac) copies the new password, also while the current password box has the focus.
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.C || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)) return;
+            if (e.Key != Key.C || e.KeyModifiers != (PlatformText.Command | KeyModifiers.Shift)) return;
             _vm.CopyNewCommand.Execute(null);
             e.Handled = true;
         }, RoutingStrategies.Tunnel);

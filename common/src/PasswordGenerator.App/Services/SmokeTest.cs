@@ -42,6 +42,12 @@ public sealed class SampleTyper : IKeyboardTyper
     public IReadOnlyList<TypingAction> LastPlan { get; private set; } = Array.Empty<TypingAction>();
     public TypingDelays? LastDelays { get; private set; }
 
+    /// <summary>Set to stand in for a system that has not allowed the typing yet (macOS before the Accessibility permission).</summary>
+    public string? Blocker { get; set; }
+    public string? BlockerAction => Blocker is null ? null : PlatformText.TypingPermissionAction;
+    public int TimesAsked { get; private set; }
+    public void ResolveBlocker() => TimesAsked++;
+
     public TargetWindow? FindTarget() => Target;
 
     public Task<TypeResult> TypeAsync(IntPtr target, IReadOnlyList<TypingAction> plan, TypingDelays delays, CancellationToken ct = default)
@@ -89,6 +95,9 @@ public static class SmokeTest
     // A taller window is silently cut off there, which is how the build machine caught one.
     private const double MaxHeight = 740;
 
+    /// <summary>True when this system keeps the current password after a restart (Windows data protection, the Mac login keychain).</summary>
+    private static bool _storeKeeps;
+
     public static async Task<int> RunAsync(MainWindow window, MainViewModel vm, string dir)
     {
         var log = new StringBuilder();
@@ -98,6 +107,9 @@ public static class SmokeTest
             Directory.CreateDirectory(dir);
             if (string.Equals(Path.GetFullPath(AppState.DataDir), Path.GetFullPath(AppState.DefaultDataDir), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The self-test must not run on the user's real data folder.");
+            // Which system and which kind of processor really ran this: the pipeline checks it for the Mac app's two halves.
+            log.AppendLine($"System: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+            _storeKeeps = StoreKeeps(failures);
             foreach (var design in DesignInfo.All)
             {
                 window.ApplyDesign(design.Id);
@@ -216,34 +228,130 @@ public static class SmokeTest
                 Save(change, Path.Combine(dir, $"change-{design.Id}-typed.png"));
                 log.AppendLine($"Change a password {design.Id}: {change.ClientSize.Width:0}x{height:0} ({tallest:0} high with 12 steps)");
 
-                // Closing and opening again stands in for a restart: the current password must come back (Windows only).
+                // Closing and opening again stands in for a restart: the current password must come back (where it can be encrypted).
                 cvm.Current = sampleCurrent;
                 change.Close();
                 await Settle();
                 var again = window.ShowChangePassword(new SampleTyper());
-                var expected = OperatingSystem.IsWindows() ? sampleCurrent : "";
+                var expected = _storeKeeps ? sampleCurrent : "";
                 if (again.ViewModel.Current != expected) failures.Add("The current password did not come back after reopening the window");
                 again.ViewModel.Current = "";
                 again.Close();
                 await Settle();
             }
             await ChangeRules(window, vm, failures, log);
+            await PermissionRules(window, dir, failures, log);
             if (File.Exists(AppState.CurrentPasswordPath)) failures.Add("Forgetting the current password left its file behind");
-            log.AppendLine(OperatingSystem.IsWindows() ? "Encrypted store: saved, read back and removed" : "Encrypted store: not available on this system, nothing written");
+            log.AppendLine(_storeKeeps ? $"Encrypted store: saved, read back and removed ({StoreName})"
+                : AppState.CurrentPasswordStore().CanStore ? "Encrypted store: NOT WORKING on this machine, nothing was kept"
+                : "Encrypted store: not available on this system, nothing written");
 
             await TypingCheck(failures, log);
             await ClipboardCheck(window, failures, log);
             await ResizeRules(window, vm, dir, failures, log);
             window.ApplyDesign(DesignInfo.All[0].Id);
+            await MacUpdateCheck(dir, failures, log);
         }
         catch (Exception e)
         {
             failures.Add("Exception: " + e);
         }
+        // The self-test's own key must not stay in the keychain of the machine it ran on.
+        if (OperatingSystem.IsMacOS() && !KeychainProtector.Forget(KeychainProtector.SelfTestAccount))
+            failures.Add("Encrypted store: the self-test's key could not be removed from the keychain");
 
         var result = (failures.Count == 0 ? "PASSED" : "FAILED") + Environment.NewLine + log + string.Join(Environment.NewLine, failures);
         File.WriteAllText(Path.Combine(dir, "smoke-result.txt"), result);
         return failures.Count == 0 ? 0 : 1;
+    }
+
+    private static string StoreName => OperatingSystem.IsMacOS() ? "a key in the login keychain" : "Windows data protection";
+
+    /// <summary>
+    /// Saves a sample through the encrypted store and reads it back. Where the system has a store (Windows, macOS)
+    /// it must work; elsewhere nothing is kept and the rules below expect exactly that.
+    /// </summary>
+    private static bool StoreKeeps(List<string> failures)
+    {
+        var store = AppState.CurrentPasswordStore();
+        if (!store.CanStore) return false;
+        const string sample = "Store-Sample-4$";
+        var saved = store.Save(sample);
+        var back = saved ? store.Load() : "";
+        store.Delete();
+        if (saved && back == sample) return true;
+        failures.Add($"Encrypted store: a sample could not be {(saved ? "read back" : "saved")} with {StoreName}");
+        return false;
+    }
+
+    /// <summary>
+    /// macOS, and only when the pipeline hands over the finished disk image (<c>--update-file</c>): installs it the
+    /// way an update does, over a stand-in app in the self-test's own folder, and checks what is there afterwards.
+    /// The app this self-test runs from is never touched.
+    /// </summary>
+    private static Task MacUpdateCheck(string dir, List<string> failures, StringBuilder log) =>
+        OperatingSystem.IsMacOS() && AppState.UpdateFileForSelfTest is { } image ? MacUpdateCheck(image, dir, failures, log) : Task.CompletedTask;
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    private static async Task MacUpdateCheck(string image, string dir, List<string> failures, StringBuilder log)
+    {
+        const string name = "Update check";
+        var folder = Path.Combine(dir, "update-check");
+        var bundle = Path.Combine(folder, MacAppBundle.BundleName);
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            // The "old version": an app folder with a marker, which must be gone after the update.
+            Directory.CreateDirectory(Path.GetDirectoryName(MacAppBundle.ExecutableIn(bundle))!);
+            File.WriteAllText(MacAppBundle.ExecutableIn(bundle), "old");
+            var marker = Path.Combine(bundle, "Contents", "old-version.txt");
+            File.WriteAllText(marker, "old");
+
+            await Task.Run(() => MacInstaller.Apply(image, bundle, relaunch: false, showImageWhenRefused: false));
+
+            if (File.Exists(marker)) failures.Add($"{name}: the old app is still in place");
+            var previous = MacAppBundle.PreviousPath(bundle);
+            if (!File.Exists(Path.Combine(previous, "Contents", "old-version.txt"))) failures.Add($"{name}: the replaced app was not kept next to the new one until the next start");
+            if (Directory.Exists(MacAppBundle.StagedPath(bundle))) failures.Add($"{name}: the copy the update worked on was left behind");
+            var version = await Task.Run(() => Tool(MacAppBundle.ExecutableIn(bundle), "--version"));
+            if (version.Code != 0 || version.Output.Trim() != BuildInfo.VersionText)
+                failures.Add($"{name}: the installed app answered \"{version.Output.Trim()}\" (code {version.Code}), expected version {BuildInfo.VersionText}");
+            var signature = await Task.Run(() => Tool("/usr/bin/codesign", "--verify", "--deep", "--strict", bundle));
+            if (signature.Code != 0) failures.Add($"{name}: the installed app's signature does not check out: {signature.Error.Trim()}");
+            MacInstaller.CleanUp(bundle);
+            if (Directory.Exists(previous)) failures.Add($"{name}: the replaced app was not removed afterwards");
+            if (Directory.GetDirectories("/Volumes", "pwg-update-*").Length > 0 || Directory.GetDirectories(Path.GetTempPath(), "pwg-update-*").Length > 0)
+                failures.Add($"{name}: the disk image was left open");
+            log.AppendLine($"{name}: {Path.GetFileName(image)} replaced a stand-in app; the new one answers {version.Output.Trim()}, its signature checks out, nothing is left behind");
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            failures.Add($"{name}: {e.Message}");
+        }
+        finally
+        {
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the pictures folder is thrown away anyway */ }
+        }
+    }
+
+    private static (int Code, string Output, string Error) Tool(string file, params string[] arguments)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var argument in arguments) info.ArgumentList.Add(argument);
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(info);
+            if (process is null) return (-1, "", "did not start");
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(60_000)) { process.Kill(entireProcessTree: true); return (-1, "", "did not finish in a minute"); }
+            return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            return (-1, "", e.Message);
+        }
     }
 
     /// <summary>Sample releases for the Update or downgrade window, so the self-test never uses the network.</summary>
@@ -282,7 +390,7 @@ public static class SmokeTest
             window.ApplyDesign(design.Id);
             await Settle();
 
-            var versions = new VersionsWindow(window, releases, installed, installedCopy: false);
+            var versions = new VersionsWindow(window, releases, installed, PackageKind.Portable);
             var opened = new List<string>();
             versions.PageOpener = opened.Add;
             versions.Show();
@@ -505,6 +613,51 @@ public static class SmokeTest
     }
 
     /// <summary>The rules of the Change a password window.</summary>
+    /// <summary>
+    /// macOS lets an app type into other apps only after the user has allowed it. Until then the Change a password
+    /// window shows a button that opens the setting instead of the typing button, types nothing, and keeps its size;
+    /// once it is allowed the typing button is back. Checked on every system with a stand-in typer.
+    /// </summary>
+    private static async Task PermissionRules(MainWindow window, string dir, List<string> failures, StringBuilder log)
+    {
+        const string name = "Permission rules";
+        var typer = new SampleTyper();
+        var change = window.ShowChangePassword(typer);
+        var cvm = change.ViewModel;
+        cvm.Current = "Old-Sample-1!";
+        await Settle();
+        var allowedHeight = change.ClientSize.Height;
+        if (cvm.HasBlocker || !cvm.CanType) failures.Add($"{name}: with nothing in the way the typing button should be on");
+
+        typer.Blocker = PlatformText.TypingPermission;
+        cvm.RefreshTarget();
+        await Settle();
+        if (!cvm.HasBlocker || cvm.CanType || cvm.Problem != PlatformText.TypingPermission || cvm.BlockerAction != PlatformText.TypingPermissionAction)
+            failures.Add($"{name}: while typing is not allowed the window should say so and offer the setting: " + cvm.Problem);
+        cvm.TypeCommand.Execute(null);
+        await Settle();
+        if (typer.TimesTyped != 0) failures.Add($"{name}: typed although the system had not allowed it");
+        cvm.AllowCommand.Execute(null);
+        if (typer.TimesAsked != 1) failures.Add($"{name}: the button did not open the place to allow the typing");
+        Check(change, "Change a password (typing not allowed yet)", failures);
+        if (Math.Abs(change.ClientSize.Height - allowedHeight) > 1)
+            failures.Add($"{name}: the window is {change.ClientSize.Height:0} high while typing is not allowed, {allowedHeight:0} otherwise");
+        Save(change, Path.Combine(dir, "change-permission.png"));
+
+        // The user allows it in the system's settings and comes back: the typing button is there again.
+        typer.Blocker = null;
+        cvm.RefreshTarget();
+        await Settle();
+        if (cvm.HasBlocker || !cvm.CanType || cvm.Problem.Length > 0) failures.Add($"{name}: after allowing, the typing button did not come back: " + cvm.Problem);
+        cvm.TypeCommand.Execute(null);
+        await Settle();
+        if (typer.TimesTyped != 1) failures.Add($"{name}: after allowing, the button did not type");
+        cvm.Current = "";
+        change.Close();
+        await Settle();
+        log.AppendLine($"{name}: not allowed yet shows the button for the setting and types nothing, same height; allowed shows the typing button again");
+    }
+
     private static async Task ChangeRules(MainWindow window, MainViewModel vm, List<string> failures, StringBuilder log)
     {
         const string sampleCurrent = "Old-Sample-1!";
@@ -558,7 +711,7 @@ public static class SmokeTest
         await Settle();
         if (change.IsVisible) failures.Add("Change rules: the window did not close");
         var again = window.ShowChangePassword(new SampleTyper());
-        var kept = OperatingSystem.IsWindows() ? sampleCurrent : "";
+        var kept = _storeKeeps ? sampleCurrent : "";
         if (again.ViewModel.Current != kept) failures.Add("Change rules: the current password was not kept after closing the window");
         if (again.ViewModel.Delays != new TypingDelays(TypingDelays.MaxCharMs, 0)) failures.Add("Change rules: the delays did not come back after reopening the window");
         again.ViewModel.CharDelayMs = TypingDelays.DefaultCharMs;
@@ -705,7 +858,7 @@ public static class SmokeTest
             await Settle();
             log.AppendLine($"Maximize: {before.Width:0}x{before.Height:0} to {maximized.Width:0}x{maximized.Height:0} and back; Compact chosen while maximized restores to {compactSize.Width:0}x{compactSize.Height:0}");
         }
-        else if (OperatingSystem.IsWindows())
+        else if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
             failures.Add($"Maximized: the window did not maximize (state {window.WindowState}, {maximized.Width:0}x{maximized.Height:0})");
         }
@@ -1063,29 +1216,33 @@ public static class SmokeTest
         guard.Cancel();
     }
 
-    /// <summary>Windows only: the real clipboard holds the copied text with the formats that keep it out of Win + V history.</summary>
+    /// <summary>
+    /// Windows and macOS: the real clipboard holds the copied text with the marks that keep it private
+    /// (Windows: out of Win + V history and cloud clipboard; macOS: marked as a password, this Mac only).
+    /// </summary>
     private static async Task ClipboardCheck(Window owner, List<string> failures, StringBuilder log)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
-            log.AppendLine("Clipboard check: skipped (the history opt-outs are Windows only)");
+            log.AppendLine("Clipboard check: skipped (the privacy marks are for Windows and macOS)");
             return;
         }
         const string sample = "Copy-Sample-3#";
         var handle = owner.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        var clipboard = new WindowsPasswordClipboard(() => handle);
+        IPasswordClipboard clipboard = OperatingSystem.IsWindows() ? new WindowsPasswordClipboard(() => handle) : MacClipboard();
+        var marks = OperatingSystem.IsWindows() ? WindowsPasswordClipboard.PrivacyFormats : MacMarks();
         try
         {
             var guard = new ClipboardGuard(clipboard);
             await guard.CopyAsync(sample, TimeSpan.FromMilliseconds(400));
             if (await clipboard.GetAsync() != sample) failures.Add("Clipboard check: the copied text did not read back");
             var missing = new List<string>();
-            foreach (var format in WindowsPasswordClipboard.PrivacyFormats)
-                if (!WindowsPasswordClipboard.HasFormat(format)) missing.Add(format);
+            foreach (var format in marks)
+                if (!HasMark(format)) missing.Add(format);
             if (missing.Count > 0) failures.Add("Clipboard check: missing formats " + string.Join(", ", missing));
             await Task.Delay(1200);
             if (await clipboard.GetAsync() is not null) failures.Add("Clipboard check: the copied text was not cleared after 400 ms");
-            else log.AppendLine("Clipboard check: copied with " + string.Join(", ", WindowsPasswordClipboard.PrivacyFormats) + ", cleared after 400 ms");
+            else log.AppendLine("Clipboard check: copied with " + string.Join(", ", marks) + ", cleared after 400 ms");
 
             // Something copied afterwards is never cleared.
             await guard.CopyAsync(sample, TimeSpan.FromMilliseconds(400));
@@ -1100,12 +1257,38 @@ public static class SmokeTest
         }
     }
 
-    /// <summary>Windows only: really types a sample sequence into a window of our own and checks what arrived.</summary>
+    // The checks below are split by system so each only names the services of its own system.
+    private static IPasswordClipboard MacClipboard() =>
+        OperatingSystem.IsMacOS() ? new MacPasswordClipboard() : throw new PlatformNotSupportedException();
+
+    private static IReadOnlyList<string> MacMarks() =>
+        OperatingSystem.IsMacOS() ? new[] { MacPasswordClipboard.TextType, MacPasswordClipboard.ConcealedType } : Array.Empty<string>();
+
+    private static bool HasMark(string format) =>
+        OperatingSystem.IsWindows() ? WindowsPasswordClipboard.HasFormat(format)
+        : OperatingSystem.IsMacOS() && MacPasswordClipboard.HasType(format);
+
+    /// <summary>The self-test's own probe window as the typer's target, or null when the system does not show it.</summary>
+    private static (IKeyboardTyper Typer, IntPtr Handle)? ProbeTarget(TypingProbeWindow probe)
+    {
+        if (OperatingSystem.IsWindows()) return (new WindowsTyper(), probe.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        if (OperatingSystem.IsMacOS() && MacTyper.FindOwnWindow(probe.Title ?? "") is { } own) return (new MacTyper(), own.Handle);
+        return null;
+    }
+
+    /// <summary>Windows and macOS: really types a sample sequence into a window of our own and checks what arrived.</summary>
     private static async Task TypingCheck(List<string> failures, StringBuilder log)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
-            log.AppendLine("Typing check: skipped (typing into windows works on Windows only)");
+            log.AppendLine("Typing check: skipped (typing into windows works on Windows and macOS only)");
+            return;
+        }
+        if (OperatingSystem.IsMacOS() && !MacTyper.Allowed)
+        {
+            // Nothing can be typed without the user's permission, and nobody is there to give it. The pipeline
+            // shows this line as a warning, so a skipped check is never mistaken for a passed one.
+            log.AppendLine("Typing check: SKIPPED, macOS has not allowed this program to type (Privacy & Security, Accessibility)");
             return;
         }
         const string current = "Old-Sample-1!{}";
@@ -1116,8 +1299,13 @@ public static class SmokeTest
         await Settle();
         probe.First.Focus();
         await Settle();
-        var handle = probe.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        var typer = new WindowsTyper();
+        if (ProbeTarget(probe) is not { } target)
+        {
+            failures.Add("Typing check: the test window was not found among the windows on screen");
+            probe.Close();
+            return;
+        }
+        var (typer, handle) = target;
         var plan = TypingOrder.Plan(TypingOrder.Default, current, fresh);
         var delays = new TypingDelays(20, 200);
         var clock = System.Diagnostics.Stopwatch.StartNew();
