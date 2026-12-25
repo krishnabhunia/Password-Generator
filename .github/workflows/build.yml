@@ -247,9 +247,8 @@ jobs:
         run: |
           if said="$(swift macOS/screen.swift 1920 1080 2>&1)"; then
             sleep 3
-            # Read by another program, because a change made for one program alone ends with it.
-            now="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -i 'Resolution' | head -1 | xargs || true)"
-            echo "::notice title=Screen (macOS)::$(echo "$said" | tr '\n' ' ') Afterwards macOS reports: ${now:-nothing}"
+            # What the app really got is the "Screen" line of the self-test below.
+            echo "::notice title=Screen (macOS)::$(echo "$said" | tr '\n' ' ')"
           else
             echo "::warning title=Screen (macOS)::The screen's size could not be changed: $(echo "$said" | tail -8 | tr '\n' ' ')"
           fi

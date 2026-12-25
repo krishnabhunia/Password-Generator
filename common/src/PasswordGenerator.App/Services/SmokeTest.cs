@@ -717,7 +717,7 @@ public static class SmokeTest
         if (vm.Password == typed) failures.Add("Change rules: New did not make another new password");
         if (cvm.Current != sampleCurrent) failures.Add("Change rules: New changed the current password");
 
-        // 5. Copy: the whole new password, also while hidden; Ctrl+Shift+C does the same; the Settings time is used.
+        // 5. Copy: the whole new password, also while hidden; the shortcut does the same; the Settings time is used.
         await CopyRules(change, cvm, vm, clipboard, guard, sampleCurrent, failures);
 
         // 6. The window closes whenever the user wants, and the current password is still there afterwards.
@@ -1203,12 +1203,12 @@ public static class SmokeTest
             failures.Add($"Copy rules: after Copy the button reads \"{cvm.CopyNewLabel}\" and the note \"{cvm.CopyNote}\"");
         if (guard.PendingClear is null) failures.Add("Copy rules: no clearing was planned after Copy");
 
-        // Ctrl+Shift+C, with the focus in the current password box.
+        // The shortcut (Ctrl+Shift+C; on a Mac Shift+Command+C), with the focus in the current password box.
         clipboard.Text = "something else";
         window.FindControl<TextBox>("CurrentBox")?.Focus();
-        window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift });
+        window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = PlatformText.Command | KeyModifiers.Shift });
         if (cvm.LastCopy is { } second) await second;
-        if (clipboard.Text != vm.Password) failures.Add("Copy rules: Ctrl+Shift+C did not copy the new password");
+        if (clipboard.Text != vm.Password) failures.Add($"Copy rules: {PlatformText.CopyNewShortcut} did not copy the new password");
 
         // "Off" in Settings: copied, and nothing is planned.
         AppState.Settings = saved with { ClipboardClearSeconds = 0 };

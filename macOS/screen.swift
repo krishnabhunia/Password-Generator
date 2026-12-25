@@ -5,7 +5,7 @@
 // macOS lets no window be taller than the screen, and a build machine's screen can be as small as 1024x768:
 // too small for the tallest design, which the self-test would then report as cut off. This picks the smallest
 // size the screen offers that is at least the wanted one (the tallest one if none is) and says what it did.
-// The size it ends with is read afterwards by another program (the pipeline step and the self-test's "Screen" line).
+// The size it ends with is read afterwards by another program: the self-test's "Screen" line.
 // It is only for build machines; nobody needs it to build or use the app.
 import CoreGraphics
 import Foundation
