@@ -246,11 +246,13 @@ jobs:
         timeout-minutes: 5
         run: |
           if said="$(swift macOS/screen.swift 1920 1080 2>&1)"; then
-            echo "::notice title=Screen (macOS)::$(echo "$said" | tr '\n' ' ')"
+            sleep 3
+            # Read by another program, because a change made for one program alone ends with it.
+            now="$(system_profiler SPDisplaysDataType 2>/dev/null | grep -i 'Resolution' | head -1 | xargs || true)"
+            echo "::notice title=Screen (macOS)::$(echo "$said" | tr '\n' ' ') Afterwards macOS reports: ${now:-nothing}"
           else
             echo "::warning title=Screen (macOS)::The screen's size could not be changed: $(echo "$said" | tail -8 | tr '\n' ' ')"
           fi
-          sleep 3
 
       # Opens every design and window, fails when anything is cut off, and saves a picture of each. On a Mac it
       # also checks the keychain store, the clipboard marks, the typing (when macOS allows it on the build machine)

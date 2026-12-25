@@ -5,6 +5,7 @@
 // macOS lets no window be taller than the screen, and a build machine's screen can be as small as 1024x768:
 // too small for the tallest design, which the self-test would then report as cut off. This picks the smallest
 // size the screen offers that is at least the wanted one (the tallest one if none is) and says what it did.
+// The size it ends with is read afterwards by another program (the pipeline step and the self-test's "Screen" line).
 // It is only for build machines; nobody needs it to build or use the app.
 import CoreGraphics
 import Foundation
@@ -53,10 +54,32 @@ for mode in modes {
     }
 }
 
+// The change must outlast this program: one made for the program alone is undone the moment it ends.
+func keep(_ mode: CGDisplayMode, _ scope: CGConfigureOption) -> CGError {
+    var config: CGDisplayConfigRef? = nil
+    var result = CGBeginDisplayConfiguration(&config)
+    if result != CGError.success {
+        return result
+    }
+    result = CGConfigureDisplayWithDisplayMode(config, display, mode, nil)
+    if result != CGError.success {
+        CGCancelDisplayConfiguration(config)
+        return result
+    }
+    return CGCompleteDisplayConfiguration(config, scope)
+}
+
 if let mode = best, let now = before, mode.height > now.height || mode.width > now.width {
-    let result = CGDisplaySetDisplayMode(display, mode, nil)
+    var result = keep(mode, CGConfigureOption.permanently)
+    if result != CGError.success {
+        print("The screen did not keep \(text(mode)) for good (error \(result.rawValue)); trying until log-out.")
+        result = keep(mode, CGConfigureOption.forSession)
+    }
     if result != CGError.success {
         print("The screen did not take \(text(mode)) (error \(result.rawValue)).")
+    } else {
+        print("Asked for \(text(mode)).")
     }
+} else {
+    print("Nothing bigger to choose.")
 }
-print("The screen is now \(text(CGDisplayCopyDisplayMode(display))).")
