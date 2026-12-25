@@ -8,6 +8,7 @@ The app itself is shared desktop code in `common/src/PasswordGenerator.App`. Thi
 | `Info.plist` | What macOS needs to know about the app (name, identifier, icon, smallest macOS version) |
 | `PasswordGenerator.icns` | The app icon |
 | `make_icon.py` | Draws the icon again (needs Python with Pillow). Run it only when the icon changes |
+| `screen.swift` | Used by the pipeline only: gives the build machine a screen big enough for the self-test |
 
 Build it on a Mac with the .NET 10 SDK:
 

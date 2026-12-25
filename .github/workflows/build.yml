@@ -240,6 +240,18 @@ jobs:
           mb=$(( $(stat -f%z "out/PasswordGenerator_$VERSION.dmg") / 1048576 ))
           echo "::notice title=Build (macOS)::PasswordGenerator_$VERSION.dmg, $mb MB, for $(lipo -archs "$APP")"
 
+      # macOS lets no window be taller than the screen, and a build machine's screen can be as small as 1024x768:
+      # too small for the tallest design. This asks for a bigger one; the self-test says which screen it had.
+      - name: Give the build machine a screen the windows fit on
+        timeout-minutes: 5
+        run: |
+          if said="$(swift macOS/screen.swift 1920 1080 2>&1)"; then
+            echo "::notice title=Screen (macOS)::$(echo "$said" | tr '\n' ' ')"
+          else
+            echo "::warning title=Screen (macOS)::The screen's size could not be changed: $(echo "$said" | tail -8 | tr '\n' ' ')"
+          fi
+          sleep 3
+
       # Opens every design and window, fails when anything is cut off, and saves a picture of each. On a Mac it
       # also checks the keychain store, the clipboard marks, the typing (when macOS allows it on the build machine)
       # and installs the disk image over a stand-in app the way an update does.

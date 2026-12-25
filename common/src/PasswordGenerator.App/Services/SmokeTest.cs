@@ -109,12 +109,17 @@ public static class SmokeTest
                 throw new InvalidOperationException("The self-test must not run on the user's real data folder.");
             // Which system and which kind of processor really ran this: the pipeline checks it for the Mac app's two halves.
             log.AppendLine($"System: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+            log.AppendLine("Screen: " + ScreenText(window));
             _storeKeeps = StoreKeeps(failures);
             foreach (var design in DesignInfo.All)
             {
                 window.ApplyDesign(design.Id);
                 Reset(vm);
                 await Settle();
+                // macOS lets no window be taller than the screen. On a screen that small the checks below would
+                // only list everything that is cut off, so the reason is said first.
+                if (window.WindowState == WindowState.Normal && window.ClientSize.Height < window.Sizer.SmallestHeight - 1)
+                    failures.Add($"{design.Id}: this screen lets the window be {window.ClientSize.Height:0} high, the design needs {window.Sizer.SmallestHeight:0}. The self-test needs a bigger screen (it is {ScreenText(window)})");
                 var normal = Check(window, design.Id, failures);
                 log.AppendLine($"{design.Id}: {window.ClientSize.Width:0}x{normal:0}");
                 Save(window, Path.Combine(dir, design.Id + ".png"));
@@ -263,6 +268,15 @@ public static class SmokeTest
         var result = (failures.Count == 0 ? "PASSED" : "FAILED") + Environment.NewLine + log + string.Join(Environment.NewLine, failures);
         File.WriteAllText(Path.Combine(dir, "smoke-result.txt"), result);
         return failures.Count == 0 ? 0 : 1;
+    }
+
+    /// <summary>The size of the screen the window is on and the room it leaves for windows, in the app's units.</summary>
+    private static string ScreenText(Window window)
+    {
+        var screen = window.Screens.ScreenFromWindow(window) ?? window.Screens.Primary;
+        if (screen is null) return "unknown";
+        var scale = screen.Scaling > 0 ? screen.Scaling : 1;
+        return $"{screen.Bounds.Width / scale:0}x{screen.Bounds.Height / scale:0}, room for windows {screen.WorkingArea.Width / scale:0}x{screen.WorkingArea.Height / scale:0}";
     }
 
     private static string StoreName => OperatingSystem.IsMacOS() ? "a key in the login keychain" : "Windows data protection";
