@@ -113,6 +113,37 @@ class Package(unittest.TestCase):
             "Android/PasswordGenerator_2.0.0.apk",
         ])
 
+    def test_the_mac_disk_image_goes_into_the_zip_and_next_to_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, content in (("p.exe", b"portable"), ("s.exe", b"setup"), ("m.dmg", b"mac app")):
+                (root / name).write_bytes(content)
+            args = SimpleNamespace(version="1.10.0", portable=str(root / "p.exe"), installer=str(root / "s.exe"),
+                                   dmg=str(root / "m.dmg"), apk="", out=str(root / "dist"))
+            release.cmd_package(args)
+            with zipfile.ZipFile(root / "dist" / "PasswordGenerator_1.10.0.zip") as bundle:
+                self.assertEqual(sorted(bundle.namelist()), sorted(release.layout("1.10.0", dmg=True)))
+                self.assertEqual(bundle.read("macOS/PasswordGenerator_1.10.0.dmg"), b"mac app")
+            # The Mac app's updater downloads the loose file by this name and checks it against the list.
+            self.assertEqual((root / "dist" / "assets" / "PasswordGenerator_1.10.0.dmg").read_bytes(), b"mac app")
+            sums = (root / "dist" / "assets" / "SHA256SUMS.txt").read_text()
+            self.assertIn(release.sha256(root / "m.dmg") + "  PasswordGenerator_1.10.0.dmg", sums)
+
+    def test_an_empty_disk_image_stops_the_package(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "p.exe").write_bytes(b"portable")
+            (root / "s.exe").write_bytes(b"setup")
+            (root / "m.dmg").write_bytes(b"")
+            args = SimpleNamespace(version="1.10.0", portable=str(root / "p.exe"), installer=str(root / "s.exe"),
+                                   dmg=str(root / "m.dmg"), apk="", out=str(root / "dist"))
+            with self.assertRaises(release.ReleaseError):
+                release.cmd_package(args)
+
+    def test_the_release_page_names_the_mac_app_only_when_it_is_there(self):
+        self.assertEqual(release.holds(["a_portable.exe", "a_setup.exe"]), "the portable and the installed version")
+        self.assertEqual(release.holds(["a_portable.exe", "a.dmg"]), "the portable and the installed version for Windows and the Mac app")
+
     def test_missing_file_stops_the_package(self):
         with tempfile.TemporaryDirectory() as temp:
             args = SimpleNamespace(version="1.0.0", portable=str(Path(temp) / "none.exe"), installer=str(Path(temp) / "none2.exe"),

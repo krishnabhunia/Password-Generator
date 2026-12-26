@@ -23,12 +23,12 @@ public partial class VersionsWindow : Window
     public VersionsWindow() : this(null) { }
 
     /// <param name="sample">Only the self-test passes releases (and the version to pretend is the current one), so it never uses the network.</param>
-    public VersionsWindow(MainWindow? main, IReadOnlyList<ReleaseInfo>? sample = null, AppVersion? current = null, bool? installedCopy = null)
+    public VersionsWindow(MainWindow? main, IReadOnlyList<ReleaseInfo>? sample = null, AppVersion? current = null, PackageKind? package = null)
     {
         InitializeComponent();
         _main = main;
         _current = current ?? BuildInfo.Version;
-        _vm = new VersionsViewModel(_current, installedCopy ?? BuildInfo.IsInstalled);
+        _vm = new VersionsViewModel(_current, package ?? BuildInfo.Package);
         DataContext = _vm;
         _vm.CancelRequested += OnCancel;
         _vm.CheckRequested += async () => await LoadAsync();

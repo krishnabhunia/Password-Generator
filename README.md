@@ -1,6 +1,6 @@
 # Password Generator
 
-A small Windows app that makes strong random passwords. You choose what goes in, it does the rest.
+A small app for Windows and macOS that makes strong random passwords. You choose what goes in, it does the rest.
 
 ## What it does
 
@@ -10,7 +10,7 @@ A small Windows app that makes strong random passwords. You choose what goes in,
 - Copy, Regenerate, a strength meter, and letters / digits / symbols in different colours.
 - Four designs, chosen in Settings: **Two-pane Light** (default), Two-pane Dark, Fluent Light, Compact.
 - **Change a password** window: types your current password and the new one into the website or app you used last, in an order you choose, the way KeePass auto-type does.
-- Generated passwords are never saved. The current password you paste for a change is kept on this PC only, encrypted with your Windows sign-in. Nothing is ever sent anywhere.
+- Generated passwords are never saved. The current password you paste for a change is kept on your computer only, encrypted with your Windows sign-in (on a Mac: with a key in your login keychain). Nothing is ever sent anywhere.
 
 The full list is in [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -20,10 +20,18 @@ Go to [Releases](https://github.com/krishnabhunia/password_generator/releases) a
 
 | Folder | File | Use it when |
 |---|---|---|
-| `portable/` | `PasswordGenerator_<version>.exe` | You want one file to run, with nothing installed |
-| `windows-x64/` | `PasswordGenerator_<version>.exe` | You want it installed, with a Start menu entry and an uninstaller |
+| `portable/` | `PasswordGenerator_<version>.exe` | Windows: you want one file to run, with nothing installed |
+| `windows-x64/` | `PasswordGenerator_<version>.exe` | Windows: you want it installed, with a Start menu entry and an uninstaller |
+| `macOS/` | `PasswordGenerator_<version>.dmg` | Mac (Apple silicon or Intel, macOS 14 or later): open it and drag Password Generator into Applications |
 
-The files are not code-signed, so Windows SmartScreen may ask before the first run ("More info" → "Run anyway").
+The files are not signed with a paid certificate, so each system asks before the first run:
+
+| System | What you see | What to do |
+|---|---|---|
+| Windows | SmartScreen: "Windows protected your PC" | "More info" → "Run anyway" |
+| macOS | "Apple could not verify Password Generator…" | Press Done, then System Settings → Privacy & Security → scroll down → "Open Anyway" |
+
+More about the Mac app (typing permission, keychain, updates): [macOS/README.md](macOS/README.md).
 
 ## Updates
 
@@ -49,7 +57,8 @@ A downgrade always asks first, saves a copy of the settings and pauses updates u
 | `common/tests` | Unit tests for the core |
 | `common/scripts` | Version, packaging and release scripts used by the pipeline |
 | `windows/` | The Windows set-up program (Inno Setup) |
-| `macOS/`, `android/` | Reserved; not built yet |
+| `macOS/` | What only the Mac app needs: its build script, `Info.plist` and icon |
+| `android/` | Reserved; not built yet |
 | `docs/` | Features, changelog, designs, how releases work |
 
 ## Build it yourself
@@ -60,6 +69,12 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 dotnet test common/tests/PasswordGenerator.Core.Tests
 dotnet run --project common/src/PasswordGenerator.App
 dotnet publish common/src/PasswordGenerator.App -c Release -r win-x64 -o out/portable
+```
+
+On a Mac, this builds the app and its disk image into `out/`:
+
+```
+macOS/build.sh 0.0.0 out
 ```
 
 How versions and releases work: [docs/RELEASING.md](docs/RELEASING.md).

@@ -59,26 +59,38 @@ public static class VersionLists
     /// <summary>The second tag of every line: Release or Beta.</summary>
     public static string ChannelTag(bool beta) => beta ? "Beta" : "Release";
 
+    /// <summary>The Windows copies: installed with the set-up program, or the portable file.</summary>
+    public static PackageKind Windows(bool installedCopy) => installedCopy ? PackageKind.Setup : PackageKind.Portable;
+
     /// <summary>Every version newer than <paramref name="current"/>, newest first.</summary>
-    public static IReadOnlyList<VersionChoice> ForUpdate(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy)
+    public static IReadOnlyList<VersionChoice> ForUpdate(IEnumerable<ReleaseInfo> releases, AppVersion current, PackageKind package)
     {
         var newer = Distinct(releases).Where(r => r.Version.CompareTo(current) > 0).ToList();
         var latest = newer.FirstOrDefault(r => !r.Prerelease);
-        return newer.Select(r => new VersionChoice(r, ReferenceEquals(r, latest), WhyBlocked(r, installedCopy))).ToList();
+        return newer.Select(r => new VersionChoice(r, ReferenceEquals(r, latest), WhyBlocked(r, package))).ToList();
     }
+
+    public static IReadOnlyList<VersionChoice> ForUpdate(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy) =>
+        ForUpdate(releases, current, Windows(installedCopy));
 
     /// <summary>Every version older than <paramref name="current"/>, newest first.</summary>
-    public static IReadOnlyList<VersionChoice> ForDowngrade(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy) =>
+    public static IReadOnlyList<VersionChoice> ForDowngrade(IEnumerable<ReleaseInfo> releases, AppVersion current, PackageKind package) =>
         Distinct(releases).Where(r => r.Version.CompareTo(current) < 0)
-            .Select(r => new VersionChoice(r, false, WhyBlocked(r, installedCopy), KeepsPause(r.Version) ? null : NoPauseWarning, Older: true)).ToList();
+            .Select(r => new VersionChoice(r, false, WhyBlocked(r, package), KeepsPause(r.Version) ? null : NoPauseWarning, Older: true)).ToList();
+
+    public static IReadOnlyList<VersionChoice> ForDowngrade(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy) =>
+        ForDowngrade(releases, current, Windows(installedCopy));
 
     /// <summary>Both sides of the current version, and the current version's own release when the list has it.</summary>
-    public static VersionSides Sides(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy)
+    public static VersionSides Sides(IEnumerable<ReleaseInfo> releases, AppVersion current, PackageKind package)
     {
         var all = releases as IReadOnlyCollection<ReleaseInfo> ?? releases.ToList();
-        return new VersionSides(ForUpdate(all, current, installedCopy), ForDowngrade(all, current, installedCopy),
+        return new VersionSides(ForUpdate(all, current, package), ForDowngrade(all, current, package),
             all.FirstOrDefault(r => r.Version == current));
     }
+
+    public static VersionSides Sides(IEnumerable<ReleaseInfo> releases, AppVersion current, bool installedCopy) =>
+        Sides(releases, current, Windows(installedCopy));
 
     /// <summary>The first version that knows the pause after a downgrade.</summary>
     public static readonly AppVersion PauseSince = new(1, 5, 0);
@@ -123,17 +135,22 @@ public static class VersionLists
     }
 
     /// <summary>Null when this copy can install the release; otherwise the reason shown on its line.</summary>
-    public static string? WhyBlocked(ReleaseInfo release, bool installedCopy)
+    public static string? WhyBlocked(ReleaseInfo release, PackageKind package)
     {
-        var name = installedCopy ? UpdateFeed.SetupAssetName(release.Version) : UpdateFeed.PortableAssetName(release.Version);
-        if (release.Asset(name) is null)
-            return installedCopy
-                ? "This release has no set-up program, so the installed app cannot use it"
-                : "This release has no portable file, so the portable app cannot use it";
+        if (release.Asset(UpdateFeed.AssetName(release.Version, package)) is null)
+            return package switch
+            {
+                PackageKind.Setup => "This release has no set-up program, so the installed app cannot use it",
+                // Every release before the first Mac version reads like this on a Mac.
+                PackageKind.MacApp => "This release has no Mac app (.dmg), so it cannot be used on a Mac",
+                _ => "This release has no portable file, so the portable app cannot use it",
+            };
         return release.Asset(UpdateFeed.ChecksumsAssetName) is null
             ? "This release has no SHA-256 list, so it cannot be checked"
             : null;
     }
+
+    public static string? WhyBlocked(ReleaseInfo release, bool installedCopy) => WhyBlocked(release, Windows(installedCopy));
 
     public static string NewerEmpty(VersionFilter filter) => filter switch
     {

@@ -12,8 +12,20 @@ public sealed record TypeResult(bool Ok, string Message);
 /// <summary>Types text and keys into another window, the way KeePass auto-type does.</summary>
 public interface IKeyboardTyper
 {
-    /// <summary>False where typing into other windows is not supported (anything but Windows).</summary>
+    /// <summary>False where typing into other windows is not supported (anything but Windows and macOS).</summary>
     bool Available { get; }
+
+    /// <summary>
+    /// What the system still wants before this app may type into other windows (on macOS the Accessibility
+    /// permission), in words for the user; null when nothing stands in the way.
+    /// </summary>
+    string? Blocker => null;
+
+    /// <summary>The words on the button that deals with <see cref="Blocker"/>, or null.</summary>
+    string? BlockerAction => null;
+
+    /// <summary>Opens the place where the user lifts the <see cref="Blocker"/>.</summary>
+    void ResolveBlocker() { }
 
     /// <summary>The window used just before this app: the top-most visible window of another program.</summary>
     TargetWindow? FindTarget();
@@ -27,12 +39,13 @@ public sealed class NoTyper : IKeyboardTyper
     public bool Available => false;
     public TargetWindow? FindTarget() => null;
     public Task<TypeResult> TypeAsync(IntPtr target, IReadOnlyList<TypingAction> plan, TypingDelays delays, CancellationToken ct = default) =>
-        Task.FromResult(new TypeResult(false, "Typing into other windows works on Windows only."));
+        Task.FromResult(new TypeResult(false, PlatformText.TypingUnavailable + "."));
 }
 
 public static class KeyboardTyper
 {
-    public static IKeyboardTyper Create() => OperatingSystem.IsWindows() ? new WindowsTyper() : new NoTyper();
+    public static IKeyboardTyper Create() =>
+        OperatingSystem.IsWindows() ? new WindowsTyper() : OperatingSystem.IsMacOS() ? new MacTyper() : new NoTyper();
 }
 
 [SupportedOSPlatform("windows")]

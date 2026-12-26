@@ -266,6 +266,12 @@ def cmd_package(args: argparse.Namespace) -> None:
     print(f"{archive} ({archive.stat().st_size // 1024} KB): {', '.join(found)}")
 
 
+def holds(files: list[str]) -> str:
+    """What the ZIP holds, in words for the release page."""
+    windows = "the portable and the installed version"
+    return f"{windows} for Windows and the Mac app" if any(name.endswith(".dmg") for name in files) else windows
+
+
 def cmd_publish(args: argparse.Namespace) -> None:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     if not plan["publish"]:
@@ -285,8 +291,7 @@ def cmd_publish(args: argparse.Namespace) -> None:
         title = f"{TITLE} {version} (test version)"
     else:
         section = changelog_section(Path(CHANGELOG).read_text(encoding="utf-8"), plan["base"]) if Path(CHANGELOG).exists() else ""
-        notes = (section or "See docs/CHANGELOG.md.") + (
-            f"\n\n**Download:** `{APP}_{version}.zip` holds the portable and the installed version.")
+        notes = (section or "See docs/CHANGELOG.md.") + f"\n\n**Download:** `{APP}_{version}.zip` holds {holds(files)}."
         title = f"{TITLE} {version}"
     notes_file = Path(args.dist) / "release-notes.md"
     notes_file.write_text(notes, encoding="utf-8")

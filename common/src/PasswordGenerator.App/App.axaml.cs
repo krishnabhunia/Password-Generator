@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
@@ -13,7 +15,28 @@ public partial class App : Application
 {
     private static readonly Uri BaseUri = new("avares://PasswordGenerator/");
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        if (OperatingSystem.IsMacOS()) SetUpMacMenu();
+    }
+
+    /// <summary>
+    /// macOS shows the app's own menu next to the Apple menu. Without this it would offer "About Avalonia";
+    /// with it, it opens the Info and Settings windows (macOS adds Hide and Quit itself).
+    /// </summary>
+    private void SetUpMacMenu()
+    {
+        Name = "Password Generator";
+        var about = new NativeMenuItem("About Password Generator");
+        about.Click += (_, _) => MainViewModel()?.InfoCommand.Execute(null);
+        var settings = new NativeMenuItem("Settings…") { Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta) };
+        settings.Click += (_, _) => MainViewModel()?.SettingsCommand.Execute(null);
+        NativeMenu.SetMenu(this, new NativeMenu { Items = { about, new NativeMenuItemSeparator(), settings } });
+    }
+
+    private MainViewModel? MainViewModel() =>
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow?.DataContext as MainViewModel;
 
     public override void OnFrameworkInitializationCompleted()
     {

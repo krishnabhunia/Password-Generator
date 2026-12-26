@@ -7,12 +7,17 @@ namespace PasswordGenerator.App.Services;
 
 public static class PasswordClipboard
 {
-    /// <summary>The Windows clipboard with the history opt-outs where possible, Avalonia's clipboard elsewhere.</summary>
+    /// <summary>
+    /// The Windows clipboard with the history opt-outs, the macOS pasteboard with its own (this Mac only, marked
+    /// as a password), Avalonia's clipboard elsewhere.
+    /// </summary>
     public static IPasswordClipboard Create(Func<IntPtr> owner, Func<IClipboard?> fallback) =>
-        OperatingSystem.IsWindows() ? new WindowsPasswordClipboard(owner) : new AvaloniaPasswordClipboard(fallback);
+        OperatingSystem.IsWindows() ? new WindowsPasswordClipboard(owner)
+        : OperatingSystem.IsMacOS() ? new MacPasswordClipboard()
+        : new AvaloniaPasswordClipboard(fallback);
 }
 
-/// <summary>Avalonia's clipboard, for systems other than Windows. Nothing is kept out of history there.</summary>
+/// <summary>Avalonia's clipboard, for systems other than Windows and macOS. Nothing is kept out of history there.</summary>
 public sealed class AvaloniaPasswordClipboard : IPasswordClipboard
 {
     private readonly Func<IClipboard?> _clipboard;

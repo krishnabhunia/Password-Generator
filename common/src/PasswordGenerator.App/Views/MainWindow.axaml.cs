@@ -36,7 +36,7 @@ public partial class MainWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.F1) ShowInfo();
-            else if (e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control) ShowChangePassword();
+            else if (e.Key == Key.K && e.KeyModifiers == PlatformText.Command) ShowChangePassword();
             else return;
             e.Handled = true;
         };
@@ -51,12 +51,14 @@ public partial class MainWindow : Window
         {
             _sizer.Save();
             AppState.Save();
-            // A password copied in the Change a password window must not outlive the app. On Windows this
-            // finishes before the call returns; elsewhere it is a best effort.
+            // A password copied in the Change a password window must not outlive the app. On Windows and macOS
+            // this finishes before the call returns; elsewhere it is a best effort.
             _ = AppState.CopyGuard?.ClearNowIfPendingAsync();
             // "Install updates automatically": a downloaded update goes in as the app closes.
             if (_closingForUpdate || AppState.Settings.UpdatesPaused || !AppState.Settings.AutoUpdate || _updates.Staged is not { } staged) return;
             if (!Core.UpdateFeed.Allowed(staged, AppState.Settings.IncludeBeta)) return; // betas were switched off since
+            // On a Mac the app is copied out of its disk image, which takes a few seconds: the window goes first.
+            if (OperatingSystem.IsMacOS()) Hide();
             try { _updates.Apply(relaunch: false); }
             catch (Exception e) { AppState.Log("Update on close failed: " + e.Message); }
         };
