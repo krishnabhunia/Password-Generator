@@ -277,7 +277,7 @@ jobs:
             exit 1
           fi
           shots="$RUNNER_TEMP/smoke-intel"
-          python3 common/scripts/selftest.py --title "Self-test (macOS, Intel half)" --shots "$shots" --timeout 720 \
+          python3 common/scripts/selftest.py --title "Self-test (macOS Intel half)" --shots "$shots" --timeout 720 \
             --expect "X64" -- arch -x86_64 "$APP" --smoke-test "$shots" --data-dir "$RUNNER_TEMP/smoke-intel-data"
 
       - name: Install from the disk image, check and remove

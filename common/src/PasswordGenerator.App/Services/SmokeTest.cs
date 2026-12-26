@@ -110,6 +110,9 @@ public static class SmokeTest
             // Which system and which kind of processor really ran this: the pipeline checks it for the Mac app's two halves.
             log.AppendLine($"System: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
             log.AppendLine("Screen: " + ScreenText(window));
+            // A slow start (the Mac app's Intel half, which Rosetta translates) is still laying out its first window
+            // when the usual pause is over; the first check then saw the window as it was a moment before.
+            await Rest(window);
             _storeKeeps = StoreKeeps(failures);
             foreach (var design in DesignInfo.All)
             {
@@ -1348,6 +1351,20 @@ public static class SmokeTest
 
     private static Task Settle() => Task.Delay(350);
 
+    /// <summary>Waits until a window has stopped changing its size and nothing is left to lay out, for at most 5 seconds.</summary>
+    private static async Task Rest(Window window)
+    {
+        var last = new Size(-1, -1);
+        var same = 0;
+        for (var i = 0; i < 50 && same < 3; i++)
+        {
+            await Task.Delay(100);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.ApplicationIdle);
+            same = window.ClientSize == last ? same + 1 : 0;
+            last = window.ClientSize;
+        }
+    }
+
     /// <summary>Fails when a control sticks out of the window or got less room than it needs. Returns the window height.</summary>
     private static double Check(Window window, string name, List<string> failures, bool limitHeight = true)
     {
@@ -1363,7 +1380,7 @@ public static class SmokeTest
             if (origin is not { } p) continue;
             var what = $"{name}: {control.GetType().Name} \"{Describe(control)}\"";
             if (p.X < -0.5 || p.Y < -0.5 || p.X + control.Bounds.Width > size.Width + 0.5 || p.Y + control.Bounds.Height > size.Height + 0.5)
-                failures.Add($"{what} is outside the window");
+                failures.Add($"{what} is outside the window (it reaches {p.X + control.Bounds.Width:0}x{p.Y + control.Bounds.Height:0}, the window is {size.Width:0}x{size.Height:0})");
             if (control is TextBlock && Overflows(control) is { } holder)
                 failures.Add($"{what} runs past the edge of its {holder}");
             var needed = control.DesiredSize.Width - control.Margin.Left - control.Margin.Right;
